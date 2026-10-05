@@ -75,6 +75,9 @@ oellm-eval schedule --models "model-name" --task_groups "my-benchmark"
 | `task` | Yes | task | Task name as recognized by the evaluation suite |
 | `subset` | No | task | HuggingFace dataset config/subset name |
 | `metric` | No | group or task | Primary metric kept by `oellm-eval collect`; without it every metric is kept |
+| `apply_chat_template` | No | group or task | `true` passes `--apply_chat_template` to lm-eval (instruct-model tasks). Such tasks never share an `lm_eval` call with tasks that don't |
+| `extra_models` | No | group or task | HuggingFace model repo IDs the task loads besides the evaluated model (e.g. an embedding model); pre-downloaded with the datasets |
+| `result_tasks` | No | task | Task names the results appear under when they differ from `task` (e.g. `task` is an lm-eval tag); `collect --check` counts the job done only when all of them have results |
 
 ## Language filtering (`group[lang]` brackets)
 

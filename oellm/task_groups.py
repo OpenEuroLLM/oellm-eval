@@ -235,6 +235,12 @@ class _Task:
     languages: list[str] = field(default_factory=list)
     # The list of marked documents the task runs without (decontaminated.py).
     decontaminated: str | None = None
+    # Pass --apply_chat_template to lm-eval (instruct-model tasks).
+    apply_chat_template: bool = False
+    # Hub models the task loads besides the evaluated one (e.g. an embedding
+    # model); pre-downloaded like datasets because cluster jobs run with
+    # HF_HUB_OFFLINE=1.
+    extra_models: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -275,6 +281,14 @@ class TaskGroup:
                     subset=task_subset,
                     suite=task_data.get("suite"),
                     languages=_resolve_task_languages(task_name, task_subset),
+                    apply_chat_template=bool(
+                        task_data.get(
+                            "apply_chat_template", data.get("apply_chat_template", False)
+                        )
+                    ),
+                    extra_models=list(
+                        task_data.get("extra_models", data.get("extra_models", []))
+                    ),
                 )
             )
 
@@ -388,6 +402,22 @@ def primary_metric_map() -> dict[str, str]:
     return metrics
 
 
+def result_tasks_map() -> dict[str, list[str]]:
+    """Map task names to the names their results are reported under, when they differ.
+
+    A task entry naming an lm-eval tag (e.g. ``cultural_robustness``) runs several
+    tasks and gets no result under its own name; it lists them in ``result_tasks``
+    so ``collect --check`` can tell when the job is complete.
+    """
+    data = _load_task_groups_data()
+    reported: dict[str, list[str]] = {}
+    for group_data in (data.get("task_groups") or {}).values():
+        for task_data in group_data.get("tasks") or []:
+            if task_data.get("result_tasks"):
+                reported.setdefault(task_data["task"], list(task_data["result_tasks"]))
+    return reported
+
+
 def _language_codes_from_groups(task_groups: dict[str, TaskGroup]) -> set[str]:
     """Collect every canonical language code that at least one task resolves to.
 
@@ -445,6 +475,7 @@ class TaskGroupResult:
     n_shot: int
     suite: str
     decontaminated: str | None = None
+    apply_chat_template: bool = False
 
 
 def _iter_group_tasks(
@@ -620,7 +651,11 @@ def _expand_task_groups(group_names: Iterable[str]) -> list[TaskGroupResult]:
         for shot in (int(s) for s in (t.n_shots or [])):
             results.append(
                 TaskGroupResult(
-                    task=t.name, n_shot=shot, suite=suite, decontaminated=t.decontaminated
+                    task=t.name,
+                    n_shot=shot,
+                    suite=suite,
+                    decontaminated=t.decontaminated,
+                    apply_chat_template=t.apply_chat_template,
                 )
             )
     return results
@@ -660,6 +695,27 @@ def _collect_dataset_specs(group_names: Iterable[str]) -> list[DatasetSpec]:
             add_spec(t.dataset, t.subset)
 
     return specs
+
+
+def _collect_extra_models(group_names: Iterable[str]) -> list[str]:
+    """Extra Hub models (beyond the evaluated ones) needed by the selected tasks."""
+    models: list[str] = []
+    for _suite, t in _select_tasks(group_names):
+        for model in t.extra_models:
+            if model not in models:
+                models.append(model)
+    return models
+
+
+def _lookup_registry_tasks(task_names: Iterable[str]) -> dict[str, _Task]:
+    """Registry entries (first occurrence) for individually requested task names."""
+    wanted = {str(name).strip() for name in task_names}
+    found: dict[str, _Task] = {}
+    for group in _parse_task_groups(get_all_task_group_names()).values():
+        for t in group.tasks:
+            if t.name in wanted and t.name not in found:
+                found[t.name] = t
+    return found
 
 
 def _build_task_dataset_map() -> dict[str, list[DatasetSpec]]:

@@ -1,0 +1,12 @@
+include: _default_template_yaml
+task: cultural_robustness_unspecific_all
+custom_dataset: !function utils.load_dataset_multilingual
+tag:
+  - cultural_robustness
+  - cultural_robustness_unspecific
+metric_list:
+  - metric: cultural_diversity
+    aggregation: cultural_diversity_agg
+    higher_is_better: true
+metadata:
+  version: 1.0
