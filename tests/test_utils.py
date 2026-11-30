@@ -5,7 +5,12 @@ from importlib import metadata
 import pytest
 
 from oellm.main import main
-from oellm.utils import _expand_local_model_paths, _num_jobs_in_queue, version_info
+from oellm.utils import (
+    _expand_local_model_paths,
+    _num_jobs_in_queue,
+    split_model_tokens,
+    version_info,
+)
 
 
 class TestExpandLocalModelPaths:
@@ -102,3 +107,15 @@ class TestVersionInfo:
             main()
         assert exit_info.value.code == 0
         assert metadata.version("oellm-eval") in capsys.readouterr().out
+
+
+class TestSplitModelTokens:
+    def test_model_args_stay_with_their_model(self):
+        assert split_model_tokens("a/b,revision=x,c/d") == ["a/b,revision=x", "c/d"]
+
+    def test_plain_list_is_unchanged(self):
+        assert split_model_tokens(" a/b , c/d ,") == ["a/b", "c/d"]
+
+    def test_leading_model_arg_is_rejected(self):
+        with pytest.raises(ValueError, match="must follow a model"):
+            split_model_tokens("revision=x,a/b")
