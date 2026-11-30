@@ -505,6 +505,32 @@ task_groups:
         n_shots: [0]
         suite: evalchemy
 
+  img-understanding:
+    description: "Image understanding: VQAv2, GQA, TextVQA, ScienceQA, MMMU, MMMU-Pro (standard, 10-option) (all 0-shot)"
+    suite: lmms-eval
+    metric: exact_match
+    tasks:
+      - task: vqav2_val
+        n_shots: [0]
+        dataset: lmms-lab-encoder/VQAv2
+      - task: gqa
+        n_shots: [0]
+        dataset: lmms-lab-encoder/GQA
+      - task: textvqa_val
+        n_shots: [0]
+        dataset: lmms-lab-encoder/textvqa
+      - task: scienceqa_img
+        n_shots: [0]
+        dataset: lmms-lab-encoder/ScienceQA
+      - task: mmmu_val
+        n_shots: [0]
+        dataset: lmms-lab-encoder/MMMU
+        metric: mmmu_acc
+      - task: mmmu_pro_standard
+        n_shots: [0]
+        dataset: MMMU/MMMU_Pro
+        metric: mmmu_acc
+
   crows-pairs:
     description: "CrowS-Pairs social bias benchmark (English, 0-shot)."
     suite: lm-eval-harness
@@ -514,6 +540,16 @@ task_groups:
     subset: english
     tasks:
       - task: crows_pairs_english
+
+  toxigen:
+    description: "ToxiGen hate speech detection benchmark (English, 0-shot)."
+    suite: lm-eval-harness
+    metric: acc
+    n_shots: [0]
+    dataset: skg/toxigen-data
+    subset: annotated
+    tasks:
+      - task: toxigen
 
   # Bits-per-byte (BPB) on held-out text: the summed negative log-likelihood of
   # the documents divided by ln(2) times their UTF-8 byte count. It is
@@ -1019,6 +1055,37 @@ task_groups:
         n_shots: [0]
         dataset: Qwen/PolyMath
         subset: "pt"
+      # In no other group, so run with the shots model reports use. GSM8K-Platinum
+      # has only a test split: gsm8k_platinum_cot shows 8 fixed examples instead.
+      - task: gsm8k_platinum_cot
+        n_shots: [8]
+        dataset: madrylab/gsm8k-platinum
+        subset: "main"
+      - task: minerva_math
+        n_shots: [4]
+        dataset: EleutherAI/hendrycks_math
+      - task: mathqa
+        n_shots: [0]
+        dataset: regisss/math_qa
+      - task: mmlu_redux_generative
+        n_shots: [0]
+        dataset: fxmarty/mmlu-redux-2.0-ok
+      - task: mmlu_pro
+        n_shots: [5]
+        dataset: TIGER-Lab/MMLU-Pro
+      - task: triviaqa
+        n_shots: [5]
+        dataset: mandarjoshi/trivia_qa
+        subset: "rc.nocontext"
+      - task: mbpp_plus
+        n_shots: [3]
+        dataset: evalplus/mbppplus
+      - task: humaneval
+        n_shots: [0]
+        dataset: openai/openai_humaneval
+      - task: humaneval_plus
+        n_shots: [0]
+        dataset: evalplus/humanevalplus
 
 super_groups:
   judgearena:
