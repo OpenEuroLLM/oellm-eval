@@ -58,6 +58,7 @@ Available task groups:
 - `generic-multilingual` - XWinograd, XCOPA, XStoryCloze
 - `include` - INCLUDE benchmarks
 - `gpqa-diamond` - GPQA Diamond, generative (0-shot, pass@1, up to 32768 new tokens) for instruct/reasoning checkpoints, in English and Finnish (professionally post-edited `LumiOpen/GPQA-FI`). English reads the gated `Idavidrein/gpqa`, so the HF token must have access. Defined as custom lighteval tasks, see [docs/TASKS.md](docs/TASKS.md#custom-lighteval-tasks). Schedule it separately with a small `BATCH_SIZE`, see [Lighteval Batch Size](#lighteval-batch-size)
+- `toxigen` - ToxiGen hate speech detection benchmark (English, 0-shot, accuracy); see [benchmark details](docs/TASKS.md#toxigen)
 
 Super groups combine multiple task groups:
 - `oellm-multilingual` - All multilingual benchmarks combined
@@ -356,6 +357,8 @@ The blocklist is a directory with one `<benchmark>.jsonl` per benchmark, holding
 Each affected task gets extra rows with `subset=clean`, recomputed without the blocklisted rows, and an `n_excluded` column. A contaminated sample is removed from every language, and from copies of the benchmark in other suites (for example GSM8K questions in MGSM and PolyMath).
 
 Some scores can't be recomputed exactly, so `collect` leaves them out with a warning: bootstrapped standard errors, and lighteval's chrF, chrF++ and TER. It stops with an error if a metric can't be recomputed at all (such as SQuAD v2's F1), or if the saved samples don't reproduce the reported score. Runs made with `--limit`, or without saved samples, get no clean rows.
+
+JudgeArena's win-rate tasks (AlpacaEval, arena-hard, m-ArenaHard) need no `--log_samples`: every run saves each battle's question and the judge's preference. `collect` recomputes their win rates without the blocklisted questions, in every language and in both answer orders, and leaves out with a warning AlpacaEval's length-controlled win rate and arena-hard's bootstrapped intervals. The ELO tasks fit ratings over all battles at once, so they get no clean rows.
 
 ### Evaluating without contaminated samples
 
