@@ -541,6 +541,25 @@ task_groups:
     tasks:
       - task: crows_pairs_english
 
+  # German municipal administration, from council papers published after
+  # 1 July 2026 (https://huggingface.co/datasets/GovoraLabs/KommunalBench).
+  # Four-way multiple choice scored by log-likelihood over the letters A-D.
+  kommunalbench:
+    description: "KommunalBench: German municipal administration (committee, department, statute, paragraph), 3-shot"
+    suite: lm-eval-harness
+    metric: acc
+    n_shots: [3]
+    dataset: GovoraLabs/KommunalBench
+    tasks:
+      - task: kommunalbench_gremium
+        subset: gremium
+      - task: kommunalbench_federfuehrung
+        subset: federfuehrung
+      - task: kommunalbench_rechtsgrundlage
+        subset: rechtsgrundlage
+      - task: kommunalbench_paragraf
+        subset: paragraf
+
   toxigen:
     description: "ToxiGen hate speech detection benchmark (English, 0-shot)."
     suite: lm-eval-harness
