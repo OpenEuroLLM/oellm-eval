@@ -5,8 +5,9 @@ def general_detokenize(string):
     string = string.replace(" n't", "n't")
     string = string.replace(" )", ")")
     string = string.replace("( ", "(")
-    string = string.replace('" ', '"')
-    string = string.replace(' "', '"')
+    # Preserve word boundaries outside quotes. Unbalanced quotes are ambiguous.
+    if string.count('"') % 2 == 0 and not re.search(r"[„“”]|``|''", string):
+        string = re.sub(r'"([^"\n]*)"', lambda m: '"' + m[1].strip(" ") + '"', string)
     string = re.sub(r" (['.,])", r"\1", string)
     return string
 
