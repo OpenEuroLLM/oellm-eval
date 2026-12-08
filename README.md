@@ -58,6 +58,7 @@ Available task groups:
 - `generic-multilingual` - XWinograd, XCOPA, XStoryCloze
 - `include` - INCLUDE benchmarks
 - `gpqa-diamond` - GPQA Diamond, generative (0-shot, pass@1, up to 32768 new tokens) for instruct/reasoning checkpoints, in English and Finnish (professionally post-edited `LumiOpen/GPQA-FI`). English reads the gated `Idavidrein/gpqa`, so the HF token must have access. Defined as custom lighteval tasks, see [docs/TASKS.md](docs/TASKS.md#custom-lighteval-tasks). Schedule it separately with a small `BATCH_SIZE`, see [Lighteval Batch Size](#lighteval-batch-size)
+- `aime2025` / `aime2026` - AIME 2025 / 2026, generative (0-shot, greedy pass@1, up to 32768 new tokens) for reasoning checkpoints. English uses the original problems; AIME 2025 also runs in Czech, Danish, German, Finnish, Slovak and Swedish, AIME 2026 in Danish and Finnish (professionally translated `LumiOpen/mAIME2025` / `LumiOpen/mAIME2026`). Custom lighteval tasks, scheduled like `gpqa-diamond`; see [Long generations](#long-generations-gpqa-diamond-aime2025-aime2026)
 - `toxigen` - ToxiGen hate speech detection benchmark (English, 0-shot, accuracy); see [benchmark details](docs/TASKS.md#toxigen)
 
 Super groups combine multiple task groups:
@@ -247,7 +248,7 @@ MODEL_ARGS='batch_size=8' oellm-eval schedule \
   --models "model-name" --task_groups "belebele-eu-cf" --venv_path .venv
 ```
 
-### Long generations (`gpqa-diamond`)
+### Long generations (`gpqa-diamond`, `aime2025`, `aime2026`)
 
 These tasks generate up to 32768 tokens per sample, and `lighteval accelerate`
 keeps a float32 score vector the size of the vocabulary for every generated
@@ -268,6 +269,18 @@ BATCH_SIZE=4 oellm-eval schedule --models "model-name" --task_groups "gpqa-diamo
 Expect hours per language: a batch runs until its longest sample stops, so one
 long answer holds up the whole batch. With `BATCH_SIZE=1` on one MI250X GCD,
 Qwen2.5-7B-Instruct took 1.5 h for English and 2.8 h for Finnish.
+
+AIME is 30 problems per language, so one greedy pass is a noisy estimate, and
+reasoning-model results are usually averaged over many samples (avg@64). That
+doesn't work through `lighteval accelerate`: it generates a problem's samples
+together, and with Qwen3-8B on AIME 2025 on one 256 GB MI325X even two samples
+per problem ran out of memory (one took about 10 minutes per problem and peaked
+at 33 GB allocated; at n=2, 4 and 8 PyTorch held all 256 GB with 41 to 156 GB in
+use, also with `PYTORCH_HIP_ALLOC_CONF=expandable_segments:True`). Its
+transformers backend also doesn't turn sampling on for a temperature, so it
+fails for checkpoints whose generation config doesn't. For avg@n, use a vLLM
+backend such as the [LumiOpen lighteval fork](https://github.com/LumiOpen/lighteval)'s
+`maime25_avg`/`maime26_avg` tasks, which these tasks follow.
 
 ### Workaround for `acc_norm` tasks
 

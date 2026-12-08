@@ -22,6 +22,7 @@ it before comparing runs made with different versions.
 - `decontaminated-agenttrove-0.0` also runs GSM8K-Platinum (8-shot, `gsm8k_platinum_cot`), MATH (4-shot, `minerva_math`), MMLU-Pro (5-shot), TriviaQA (5-shot), MBPP+ (3-shot), MathQA, MMLU-Redux, HumanEval and HumanEval+ (0-shot), with the shots model reports use where the task allows it.
 - `belebele-eu-cf` no longer runs Latvian, Lithuanian, Maltese and Slovenian, whose cf tasks lighteval can't build (huggingface/lighteval#1471). `belebele-eu-5-shot` still covers them.
 - lighteval's corpus chrF, chrF++ and TER score every translation, as its BLEU does, instead of the first one alone. This changes every `flores-200-eu-to-eng` and `flores-200-eng-to-eu` chrF++ score; earlier ones are not comparable (#169, huggingface/lighteval#1112).
+- lighteval runs use full float32 matmul precision again. With lighteval versions that lower it when loading the multilingual tasks (huggingface/lighteval#1414), long generations from reasoning models degenerate into repetition (Qwen3-8B on AIME 2025: 0.033 instead of 0.667). `gpqa-diamond` scores from such images are not comparable; its tasks are version 2, so lighteval does not reuse their cached generations. Other lighteval tasks keep their cache key: delete `$HF_HOME/lighteval` to rerun them at full precision.
 
 ### Added
 
@@ -34,6 +35,7 @@ it before comparing runs made with different versions.
 - Task group `decontaminated-agenttrove-0.0` runs the lm-eval tasks holding rows the decontamination pipeline marked, without those rows (`--samples`); `collect` reports them with `subset` `decontaminated:agenttrove-0.0`.
 - `collect --exclude_samples` covers GSM8K-Platinum, MATH, MathQA, MMLU-Redux, MMLU-Pro, TriviaQA, MBPP+, HumanEval and HumanEval+ (lm-eval), and excludes a row from both of HumanEval/HumanEval+, MBPP/MBPP+, GSM8K/GSM8K-Platinum, MMLU/MMLU-Redux and MATH-500/MATH.
 - `collect --exclude_samples` covers JudgeArena's AlpacaEval, arena-hard and m-ArenaHard: their win rates are recomputed from the judge's preference in each battle, without the blocklisted questions in every language. AlpacaEval's length-controlled win rate, arena-hard's bootstrapped intervals and the ELO tasks are not recomputed.
+- `aime2025` and `aime2026` task groups: AIME 2025 in English, Czech, Danish, German, Finnish, Slovak and Swedish and AIME 2026 in English, Danish and Finnish (LumiOpen mAIME), greedy pass@1.
 
 ### Changed
 
