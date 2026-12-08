@@ -1,4 +1,4 @@
-"""Multilingual GPQA Diamond, contributed by LumiOpen (AMD Silo AI).
+"""Multilingual GPQA Diamond and AIME, contributed by LumiOpen (AMD Silo AI).
 
 Loaded by lighteval through ``--custom-tasks``; every task name ends in
 ``:<iso639-1>`` so oellm-eval can resolve its language.
@@ -6,31 +6,46 @@ Loaded by lighteval through ``--custom-tasks``; every task name ends in
 - ``gpqa_diamond:{lang}``: GPQA Diamond, generative with letter extraction.
   English is ``Idavidrein/gpqa`` (gated), Finnish is the professionally
   post-edited ``LumiOpen/GPQA-FI``.
+- ``maime25:{lang}`` / ``maime26:{lang}``: AIME 2025 / 2026. English uses the
+  original problems; other languages use the professionally translated,
+  native-reviewed ``LumiOpen/mAIME2025`` and ``LumiOpen/mAIME2026``. One greedy
+  pass, scored as pass@1.
 
-The prompt and metric are lighteval's ``gpqa:diamond`` for English and the
-LumiOpen lighteval fork's ``gpqa-fi:diamond`` (``gpqa_fi.py``) for Finnish,
-with two deliberate changes:
+The GPQA prompt and metric are lighteval's ``gpqa:diamond`` for English and the
+LumiOpen lighteval fork's ``gpqa-fi:diamond`` (``gpqa_fi.py``) for Finnish; the
+AIME prompts are the fork's ``maime.py`` for English, Finnish and Danish, with
+lighteval's ``\\boxed{}`` answer extraction. Deliberate changes:
 
 - Only the native (``lighteval accelerate``) backend is wired; oellm-eval never
   runs the inspect-ai backend.
-- The answer order is derived from a hash of the question instead of the
+- The GPQA answer order is derived from a hash of the question instead of the
   process-global RNG. lighteval seeds that RNG once per run and every prompt
   draws from it in turn, so a question's letter depends on which other tasks
   and samples were built before it in the same run. With the hash, a question
   gets the same letter in every run.
+- AIME generations are capped at 32768 new tokens instead of running to the
+  model's context length, and there are no sampled variants (avg@64, G-Pass@k):
+  through ``lighteval accelerate`` even two samples per problem ran out of memory
+  for an 8B reasoning model on a 256 GB GPU.
 
-lighteval imports this file in every run, so it also fixes lighteval's corpus
-chrF, chrF++ and TER (``_fix_corpus_translation_metrics``).
+lighteval imports this file in every run, so it also fixes two lighteval bugs
+for every lighteval task: the process-wide float32 matmul precision that
+loading the multilingual tasks lowers (``_restore_matmul_precision``), and
+corpus chrF, chrF++ and TER (``_fix_corpus_translation_metrics``).
 """
 
 import hashlib
+import importlib
 import logging
 import math
 import random
 from string import ascii_uppercase
+from textwrap import dedent
 
 import numpy as np
+import torch
 from lighteval.metrics.dynamic_metrics import MultilingualExtractiveMatchMetric
+from lighteval.metrics.metrics import Metrics
 from lighteval.metrics.metrics_corpus import CorpusLevelTranslationMetric
 from lighteval.metrics.metrics_sample import PassAtK
 from lighteval.metrics.sample_preparator import GenerativeCorpusMetricInput
@@ -44,6 +59,161 @@ from lighteval.utils.utils import as_list
 logger = logging.getLogger(__name__)
 
 MAX_NEW_TOKENS = 32768
+
+# --- float32 matmul precision -----------------------------------------------
+
+
+def _restore_matmul_precision() -> None:
+    """Undo lighteval's process-wide float32 matmul precision change.
+
+    oellm-eval runs lighteval with --load-tasks-multilingual, which imports
+    lighteval's swiss_legal metrics; on a GPU that module calls
+    torch.set_float32_matmul_precision("medium") for the whole process
+    (huggingface/lighteval#1414, fix proposed in #1415). transformers keeps some
+    float32 matmuls in bf16 models, and with reduced precision long generations
+    degenerate into repetition: Qwen3-8B on AIME 2025 (en) scored 0.033 with it
+    and 0.667 without. The module is imported here first, so its side effect has
+    run whatever order lighteval loads the task files in, and is then undone.
+    Accelerate turns TF32 back on if its dynamo backend is enabled
+    (ACCELERATE_DYNAMO_BACKEND), which oellm-eval does not do.
+    """
+    try:
+        importlib.import_module("lighteval.tasks.multilingual.tasks.swiss_legal.metrics")
+    except ImportError:  # lighteval without its multilingual extras
+        pass
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.set_float32_matmul_precision("highest")
+
+
+_restore_matmul_precision()
+
+# --- AIME -------------------------------------------------------------------
+
+# en/fi/da are verbatim from the LumiOpen fork's maime.py (its English differs
+# from lighteval's aime25 by one space); cs/de/sk/sv are new, in the same form.
+AIME_PROMPTS = {
+    "en": dedent("""
+Solve the following math problem efficiently and clearly. The last line of your response should be of the following format: 'Therefore, the final answer is: $\\boxed{{ANSWER}}$. I hope it is correct' (without quotes) where ANSWER is just the final number or expression that solves the problem. Think step by step before answering.
+
+{prompt}
+"""),
+    "fi": dedent("""
+Ratkaise seuraava matemaattinen tehtävä tehokkaasti ja selkeästi.
+Vastauksesi viimeisen rivin tulee olla seuraavassa muodossa:
+'Näin ollen lopullinen vastaus on: $\\boxed{{ANSWER}}$. Toivottavasti se on oikein'
+(ilman lainausmerkkejä), jossa ANSWER on pelkästään lopullinen luku tai lauseke,
+joka ratkaisee tehtävän. Ajattele vaiheittain ennen vastaamista.
+
+{prompt}
+"""),
+    "da": dedent("""
+Løs følgende matematiske problem korrekt og effektivt.
+Den sidste linje i dit svar skal være i følgende format:
+'Derfor er det endelige svar: $\\boxed{{ANSWER}}$. Jeg håber, det er korrekt'
+(uden anførselstegn), hvor ANSWER kun er den endelige løsning. Tænk trin for trin, før du svarer.
+
+{prompt}
+"""),
+    "cs": dedent("""
+Vyřeš následující matematickou úlohu efektivně a srozumitelně.
+Poslední řádek tvé odpovědi musí mít následující formát:
+'Konečná odpověď tedy je: $\\boxed{{ANSWER}}$. Doufám, že je správně'
+(bez uvozovek), kde ANSWER je pouze výsledné číslo nebo výraz, který úlohu řeší. Před odpovědí přemýšlej krok za krokem.
+
+{prompt}
+"""),
+    "de": dedent("""
+Löse die folgende mathematische Aufgabe effizient und klar.
+Die letzte Zeile deiner Antwort muss folgendes Format haben:
+'Daher ist die endgültige Antwort: $\\boxed{{ANSWER}}$. Ich hoffe, sie ist richtig'
+(ohne Anführungszeichen), wobei ANSWER nur die endgültige Zahl oder der endgültige Ausdruck ist, der die Aufgabe löst. Denke Schritt für Schritt nach, bevor du antwortest.
+
+{prompt}
+"""),
+    "sk": dedent("""
+Vyrieš nasledujúcu matematickú úlohu efektívne a zrozumiteľne.
+Posledný riadok tvojej odpovede musí mať nasledujúci formát:
+'Konečná odpoveď teda je: $\\boxed{{ANSWER}}$. Dúfam, že je správna'
+(bez úvodzoviek), kde ANSWER je iba výsledné číslo alebo výraz, ktorý úlohu rieši. Pred odpoveďou premýšľaj krok za krokom.
+
+{prompt}
+"""),
+    "sv": dedent("""
+Lös följande matematiska problem effektivt och tydligt.
+Den sista raden i ditt svar ska ha följande format:
+'Därför är det slutgiltiga svaret: $\\boxed{{ANSWER}}$. Jag hoppas att det är rätt'
+(utan citattecken), där ANSWER endast är det slutgiltiga talet eller uttrycket som löser problemet. Tänk steg för steg innan du svarar.
+
+{prompt}
+"""),
+}
+
+# Source per (year, language): (hf_repo, hf_subset, split, question field, answer field).
+_AIME_ORIGINAL = {
+    "maime25": ("yentinglin/aime_2025", "default", "train", "problem", "answer"),
+    "maime26": ("math-ai/aime26", "default", "test", "problem", "answer"),
+}
+_AIME_TRANSLATED_REPO = {"maime25": "LumiOpen/mAIME2025", "maime26": "LumiOpen/mAIME2026"}
+AIME_LANGUAGES = {
+    "maime25": ["en", "cs", "da", "de", "fi", "sk", "sv"],
+    "maime26": ["en", "da", "fi"],
+}
+
+# One greedy pass, as lighteval's aime25 and the fork's maime25:{lang} score it.
+AIME_METRICS = [Metrics.pass_at_k_math(sample_params={"k": 1, "n": 1})]
+
+
+def _aime_source(year: str, lang: str) -> tuple[str, str, str, str, str]:
+    if lang == "en":
+        return _AIME_ORIGINAL[year]
+    return (
+        _AIME_TRANSLATED_REPO[year],
+        f"{lang}_combined",
+        "test",
+        "question",
+        "solution",
+    )
+
+
+def _aime_prompt_fn(lang: str, question_field: str, answer_field: str):
+    template = AIME_PROMPTS[lang]
+
+    def aime_prompt(line, task_name: str = None):
+        return Doc(
+            task_name=task_name,
+            query=template.format(prompt=line[question_field]),
+            choices=[str(line[answer_field])],
+            gold_index=0,
+        )
+
+    return aime_prompt
+
+
+def _aime_tasks() -> list[LightevalTaskConfig]:
+    tasks = []
+    for year, languages in AIME_LANGUAGES.items():
+        for lang in languages:
+            repo, subset, split, question_field, answer_field = _aime_source(year, lang)
+            tasks.append(
+                LightevalTaskConfig(
+                    name=f"{year}:{lang}",
+                    prompt_function=_aime_prompt_fn(lang, question_field, answer_field),
+                    hf_repo=repo,
+                    hf_subset=subset,
+                    hf_avail_splits=[split],
+                    evaluation_splits=[split],
+                    few_shots_split=None,
+                    few_shots_select=None,
+                    generation_size=MAX_NEW_TOKENS,
+                    metrics=AIME_METRICS,
+                    # lighteval's default () breaks its non-chat-template path,
+                    # which prepends a list to the stop sequences.
+                    stop_sequence=[],
+                    version=1,
+                )
+            )
+    return tasks
+
 
 # --- GPQA Diamond -----------------------------------------------------------
 
@@ -136,13 +306,16 @@ def _gpqa_tasks() -> list[LightevalTaskConfig]:
                 generation_size=MAX_NEW_TOKENS,
                 metrics=[_gpqa_pass_at_1(language)],
                 stop_sequence=[],
-                version=1,
+                # 2: full matmul precision (_restore_matmul_precision). The version
+                # is part of lighteval's cache key, so generations cached at
+                # reduced precision are not reused.
+                version=2,
             )
         )
     return tasks
 
 
-TASKS_TABLE = _gpqa_tasks()
+TASKS_TABLE = _aime_tasks() + _gpqa_tasks()
 
 # --- Corpus chrF, chrF++ and TER ---------------------------------------------
 
