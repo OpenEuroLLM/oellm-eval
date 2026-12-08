@@ -1087,6 +1087,27 @@ task_groups:
         n_shots: [0]
         dataset: evalplus/humanevalplus
 
+  # Cross-lingual key-token LongPPL (custom_lm_eval_tasks/crosslingual_longppl):
+  # perplexity on the tokens that need long context, on 50 parallel EUR-Lex
+  # documents per language (key spans from a Qwen2-72B teacher). Lower is better.
+  # Needs the bundled `longppl_hf` model (custom_lm_eval_models/), which returns
+  # per-token losses; it scores each document in one forward pass of up to
+  # 32768 tokens and truncates longer ones. It refuses models whose native
+  # context is shorter; for those set LM_EVAL_MODEL_ARGS="max_length=<native>"
+  # or "auto_rope_scaling=true" when scheduling.
+  crosslingual-longppl:
+    description: "Cross-lingual key-token LongPPL on long EU documents in 24 languages (0-shot, lower is better)."
+    suite: lm-eval-harness
+    metric: longppl
+    n_shots: [0]
+    dataset: LumiOpen/longppl-24lang-medium
+    lm_eval_model: longppl_hf
+    lm_eval_model_args: "max_length=32768,allow_truncation=true"
+    valid_langs: [bg, cs, da, de, el, en, es, et, fi, fr, ga, hr, hu, it, lt, lv,
+                  mt, nl, pl, pt, ro, sk, sl, sv]
+    tasks:
+      - task: "crosslingual_longppl_{lang}"
+
 super_groups:
   judgearena:
     description: "JudgeArena base tasks."

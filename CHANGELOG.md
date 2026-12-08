@@ -34,6 +34,8 @@ it before comparing runs made with different versions.
 - Task group `decontaminated-agenttrove-0.0` runs the lm-eval tasks holding rows the decontamination pipeline marked, without those rows (`--samples`); `collect` reports them with `subset` `decontaminated:agenttrove-0.0`.
 - `collect --exclude_samples` covers GSM8K-Platinum, MATH, MathQA, MMLU-Redux, MMLU-Pro, TriviaQA, MBPP+, HumanEval and HumanEval+ (lm-eval), and excludes a row from both of HumanEval/HumanEval+, MBPP/MBPP+, GSM8K/GSM8K-Platinum, MMLU/MMLU-Redux and MATH-500/MATH.
 - `collect --exclude_samples` covers JudgeArena's AlpacaEval, arena-hard and m-ArenaHard: their win rates are recomputed from the judge's preference in each battle, without the blocklisted questions in every language. AlpacaEval's length-controlled win rate, arena-hard's bootstrapped intervals and the ELO tasks are not recomputed.
+- `crosslingual-longppl` task group: key-token LongPPL on long EUR-Lex documents in 24 EU languages, from LumiOpen's lm-evaluation-harness, on a bundled `longppl_hf` lm-eval model at a 32768-token context.
+- Registry fields `lm_eval_model` and `lm_eval_model_args` run a task on a bundled lm-eval model class (`custom_lm_eval_models/`); `LM_EVAL_MODEL_ARGS` adds model args to such tasks when scheduling.
 
 ### Changed
 

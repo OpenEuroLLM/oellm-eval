@@ -75,6 +75,8 @@ oellm-eval schedule --models "model-name" --task_groups "my-benchmark"
 | `task` | Yes | task | Task name as recognized by the evaluation suite |
 | `subset` | No | task | HuggingFace dataset config/subset name |
 | `metric` | No | group or task | Primary metric kept by `oellm-eval collect`; without it every metric is kept |
+| `lm_eval_model` | No | group or task | lm-eval `--model` type, by default `hf`. Anything else is a bundled class from `oellm/resources/custom_lm_eval_models/`, registered by `run_lm_eval.py`. Such tasks never share an `lm_eval` call with tasks on another model |
+| `lm_eval_model_args` | No | group or task | Extra comma-separated `--model_args` for the `lm_eval_model` (e.g. `max_length=32768`). `LM_EVAL_MODEL_ARGS` at scheduling time is appended and wins on repeated keys |
 
 ## Language filtering (`group[lang]` brackets)
 
