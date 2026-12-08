@@ -48,6 +48,8 @@ _LANG_ALIAS = {
     "et": "est_Latn",
     "fi": "fin_Latn",
     "hu": "hun_Latn",
+    "ga": "gle_Latn",
+    "mt": "mlt_Latn",
     "lv": "lvs_Latn",
     "sk": "slk_Latn",
     "sl": "slv_Latn",
@@ -235,6 +237,10 @@ class _Task:
     languages: list[str] = field(default_factory=list)
     # The list of marked documents the task runs without (decontaminated.py).
     decontaminated: str | None = None
+    # lm-eval --model type and extra comma-separated --model_args the task needs,
+    # e.g. a bundled class from custom_lm_eval_models/. None runs lm-eval's hf.
+    lm_eval_model: str | None = None
+    lm_eval_model_args: str | None = None
 
 
 @dataclass
@@ -275,6 +281,12 @@ class TaskGroup:
                     subset=task_subset,
                     suite=task_data.get("suite"),
                     languages=_resolve_task_languages(task_name, task_subset),
+                    lm_eval_model=task_data.get(
+                        "lm_eval_model", data.get("lm_eval_model")
+                    ),
+                    lm_eval_model_args=task_data.get(
+                        "lm_eval_model_args", data.get("lm_eval_model_args")
+                    ),
                 )
             )
 
@@ -445,6 +457,8 @@ class TaskGroupResult:
     n_shot: int
     suite: str
     decontaminated: str | None = None
+    lm_eval_model: str | None = None
+    lm_eval_model_args: str | None = None
 
 
 def _iter_group_tasks(
@@ -620,7 +634,12 @@ def _expand_task_groups(group_names: Iterable[str]) -> list[TaskGroupResult]:
         for shot in (int(s) for s in (t.n_shots or [])):
             results.append(
                 TaskGroupResult(
-                    task=t.name, n_shot=shot, suite=suite, decontaminated=t.decontaminated
+                    task=t.name,
+                    n_shot=shot,
+                    suite=suite,
+                    decontaminated=t.decontaminated,
+                    lm_eval_model=t.lm_eval_model,
+                    lm_eval_model_args=t.lm_eval_model_args,
                 )
             )
     return results
@@ -723,6 +742,27 @@ def _build_task_suite_map() -> dict[str, str]:
                 task_suite_map[task_name] = task_suite
 
     return task_suite_map
+
+
+def _build_task_lm_eval_model_map() -> dict[str, tuple[str, str | None]]:
+    """Map the registry's tasks that need an lm-eval model other than hf to that
+    model and its extra model args, for tasks scheduled by name."""
+    data = _load_task_groups_data()
+
+    task_model_map: dict[str, tuple[str, str | None]] = {}
+    for _, group_data in data.get("task_groups", {}).items():
+        for task_data in group_data.get("tasks", []):
+            task_name = task_data.get("task")
+            model = task_data.get("lm_eval_model", group_data.get("lm_eval_model"))
+            if task_name and model and task_name not in task_model_map:
+                task_model_map[task_name] = (
+                    model,
+                    task_data.get(
+                        "lm_eval_model_args", group_data.get("lm_eval_model_args")
+                    ),
+                )
+
+    return task_model_map
 
 
 def get_all_task_group_names() -> list[str]:

@@ -5,7 +5,7 @@ import os
 import re
 import shlex
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from importlib.resources import files
 from pathlib import Path
@@ -16,6 +16,7 @@ from jsonargparse import auto_cli
 
 from oellm import decontaminated, sample_exclusion
 from oellm.task_groups import (
+    _build_task_lm_eval_model_map,
     _build_task_suite_map,
     _collect_dataset_specs,
     _expand_task_groups,
@@ -148,6 +149,10 @@ class EvaluationJob:
     eval_suite: str
     # The list of marked documents left out of the run (oellm/decontaminated.py).
     decontaminated: str = ""
+    # The lm-eval model the task needs and its extra --model_args, comma-separated
+    # here and ';'-separated in jobs.csv, which is split on commas. Empty runs hf.
+    lm_eval_model: str = ""
+    lm_eval_model_args: str = ""
 
 
 def _holds_decontaminated_tasks(include_path: Path) -> bool:
@@ -333,9 +338,10 @@ def schedule_evals(
             df["eval_suite"] = "lm_eval"
         else:
             df["eval_suite"] = df["eval_suite"].fillna("lm_eval")
-        if "decontaminated" not in df.columns:
-            df["decontaminated"] = ""
-        df["decontaminated"] = df["decontaminated"].fillna("")
+        for column in ("decontaminated", "lm_eval_model", "lm_eval_model_args"):
+            if column not in df.columns:
+                df[column] = ""
+            df[column] = df[column].fillna("")
 
         # Always expand local model paths, even with skip_checks
         df["model_path"].unique()
@@ -347,6 +353,8 @@ def schedule_evals(
                     n_shot=row["n_shot"],
                     eval_suite=row["eval_suite"],
                     decontaminated=row["decontaminated"],
+                    lm_eval_model=row["lm_eval_model"],
+                    lm_eval_model_args=row["lm_eval_model_args"].replace(";", ","),
                 )
                 for _, row in df.iterrows()
             ]
@@ -355,6 +363,7 @@ def schedule_evals(
     elif models:
         if task_groups is None:
             task_suite_map = _build_task_suite_map()
+            task_model_map = _build_task_lm_eval_model_map()
             eval_jobs.extend(
                 [
                     EvaluationJob(
@@ -362,6 +371,8 @@ def schedule_evals(
                         task_path=task,
                         n_shot=shot,
                         eval_suite=task_suite_map.get(task, "lm_eval"),
+                        lm_eval_model=task_model_map.get(task, ("", None))[0],
+                        lm_eval_model_args=task_model_map.get(task, ("", None))[1] or "",
                     )
                     for model in models
                     for task in tasks
@@ -379,6 +390,8 @@ def schedule_evals(
                         n_shot=result.n_shot,
                         eval_suite=result.suite,
                         decontaminated=result.decontaminated or "",
+                        lm_eval_model=result.lm_eval_model or "",
+                        lm_eval_model_args=result.lm_eval_model_args or "",
                     )
                     for model in models
                     for result in expanded
@@ -392,15 +405,7 @@ def schedule_evals(
             expanded_eval_jobs.append(job)
         else:
             for path in local_model_paths:
-                expanded_eval_jobs.append(
-                    EvaluationJob(
-                        model_path=path,
-                        task_path=job.task_path,
-                        n_shot=job.n_shot,
-                        eval_suite=job.eval_suite,
-                        decontaminated=job.decontaminated,
-                    )
-                )
+                expanded_eval_jobs.append(replace(job, model_path=path))
 
     if not skip_checks:
         hub_models: set[str | Path] = {
@@ -421,6 +426,15 @@ def schedule_evals(
         return None
 
     df["eval_suite"] = df["eval_suite"].str.lower()
+    # LM_EVAL_MODEL_ARGS adds model args to the tasks that run on a bundled lm-eval
+    # model, e.g. max_length for a model with a shorter context. lm-eval keeps the
+    # last value of a repeated key, so they win over the task's own.
+    override_args = os.environ.get("LM_EVAL_MODEL_ARGS", "").strip()
+    if override_args:
+        bundled = df["lm_eval_model"].ne("")
+        df.loc[bundled, "lm_eval_model_args"] = (
+            df.loc[bundled, "lm_eval_model_args"] + "," + override_args
+        ).str.lstrip(",")
     if limit and df["eval_suite"].eq("evalchemy").any():
         logging.warning(
             "evalchemy benchmarks ignore --limit %s and run their debug subset instead "
@@ -466,9 +480,6 @@ def schedule_evals(
                 "decontaminated task groups with oellm's own (neither "
                 "--lm_eval_include_path nor LM_EVAL_INCLUDE_PATH)."
             )
-    else:
-        # jobs.csv keeps its columns when no task runs decontaminated.
-        df = df.drop(columns="decontaminated")
     df.loc[judgearena_rows, "n_shot"] = 0
 
     judgearena_values = judgearena_kwargs or {}
@@ -568,10 +579,16 @@ def schedule_evals(
     # rather than individual rows. The sbatch template collapses each such run
     # of adjacent rows into a single lm_eval invocation, so keeping them
     # adjacent is what lets the model be loaded once instead of once per task.
-    batch_key = ["model_path", "n_shot", "eval_suite"]
-    if "decontaminated" in df.columns:
-        # A decontaminated run gets its own lm-eval call, with --samples.
-        batch_key.append("decontaminated")
+    # A decontaminated run gets its own lm-eval call, with --samples, and so does
+    # every lm-eval model and set of model args.
+    batch_key = [
+        "model_path",
+        "n_shot",
+        "eval_suite",
+        "decontaminated",
+        "lm_eval_model",
+        "lm_eval_model_args",
+    ]
     group_order = (
         df[batch_key]
         .drop_duplicates()
@@ -590,6 +607,14 @@ def schedule_evals(
         "Shuffled evaluation jobs for even load distribution across array workers"
     )
 
+    # The template reads the columns after eval_suite by position, and each stays
+    # empty unless a task needs it; trailing ones no task uses are left out, so
+    # jobs.csv keeps its older shape.
+    df["lm_eval_model_args"] = df["lm_eval_model_args"].str.replace(",", ";")
+    for column in ("lm_eval_model_args", "lm_eval_model", "decontaminated"):
+        if df[column].ne("").any():
+            break
+        df = df.drop(columns=column)
     df.to_csv(csv_path, index=False)
     if "decontaminated" in df.columns:
         for name in df["decontaminated"].unique():
@@ -686,6 +711,9 @@ def schedule_evals(
                 or os.environ.get("LM_EVAL_INCLUDE_PATH")
                 or str(files("oellm.resources") / "custom_lm_eval_tasks")
             ).resolve()
+        ),
+        lm_eval_models_dir=str(
+            Path(str(files("oellm.resources") / "custom_lm_eval_models")).resolve()
         ),
         lighteval_custom_tasks=str(
             Path(

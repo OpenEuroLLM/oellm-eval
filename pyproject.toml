@@ -72,11 +72,15 @@ include = ["oellm/resources/*", "oellm/resources/**/*"]
 [tool.ruff]
 line-length = 90
 target-version = "py312"
-# Vendored verbatim from QwenLM/PolyMath (eval/scripts.py) and lm-eval's
-# hendrycks_math; keep them byte-for-byte rather than reflowing/relinting upstream code.
+# Vendored verbatim from QwenLM/PolyMath (eval/scripts.py), lm-eval's hendrycks_math
+# and LumiOpen/lm-evaluation-harness (crosslingual_longppl, longppl_hf); keep them
+# byte-for-byte rather than reflowing/relinting upstream code.
 extend-exclude = [
     "oellm/resources/custom_lm_eval_tasks/polymath/polymath_eval.py",
     "oellm/hendrycks_math.py",
+    "oellm/resources/custom_lm_eval_tasks/crosslingual_longppl/task.py",
+    "oellm/resources/custom_lm_eval_tasks/crosslingual_longppl/utils.py",
+    "oellm/resources/custom_lm_eval_models/longppl_hf.py",
 ]
 
 [tool.ruff.lint]

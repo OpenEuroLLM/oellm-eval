@@ -21,6 +21,7 @@ LIMIT="{limit}"
 LOG_SAMPLES="{log_samples}"
 VENV_PATH="{venv_path}"
 LM_EVAL_INCLUDE_PATH="{lm_eval_include_path}"
+LM_EVAL_MODELS_DIR="{lm_eval_models_dir}"
 LIGHTEVAL_CUSTOM_TASKS="{lighteval_custom_tasks}"
 TASKS_PER_JOB={tasks_per_job}
 JUDGEARENA_ARGS=({judgearena_args})
@@ -105,19 +106,25 @@ FAILED_EVALS=0
 # the whole invocation if one task raises, so the cap bounds what a single
 # failure takes down. Suites other than lm_eval pass through one row at a time.
 # The output is tab-separated because a joined task list contains commas. The
-# optional fifth column names a decontaminated list; such rows get their own calls.
+# optional sixth and seventh columns name a bundled lm-eval model and its extra
+# model args ('hf' and '-' when blank), the optional fifth a decontaminated list;
+# rows differing in any of them get their own calls. The decontaminated list is
+# printed last because bash's read merges empty tab-separated fields.
 BATCH_ROWS_AWK='
-    function flush() {{ if (tasks != "") print model, tasks, shots, suite, decon }}
+    function flush() {{ if (tasks != "") print model, tasks, shots, suite, lm_model, lm_args, decon }}
     {{
         gsub(/\r/, "")
         if ($1 == "") next
         row_suite = ($4 == "" ? "lm_eval" : $4)
+        row_lm_model = ($6 == "" ? "hf" : $6)
+        row_lm_args = ($7 == "" ? "-" : $7)
         lowered = tolower(row_suite)
         batchable = (lowered == "lm_eval" || lowered == "lm-eval" || lowered == "lm-eval-harness")
-        row_key = batchable ? ($1 SUBSEP $3 SUBSEP lowered SUBSEP $5) : ("unbatched" SUBSEP NR)
+        row_key = batchable ? ($1 SUBSEP $3 SUBSEP lowered SUBSEP $5 SUBSEP row_lm_model SUBSEP row_lm_args) : ("unbatched" SUBSEP NR)
         if (row_key != key || count >= max_tasks) {{
             flush()
             key = row_key; model = $1; shots = $3; suite = row_suite; decon = $5; tasks = $2; count = 1
+            lm_model = row_lm_model; lm_args = row_lm_args
         }} else {{
             tasks = tasks "," $2; count++
         }}
@@ -127,7 +134,7 @@ BATCH_ROWS_AWK='
 
 # Redirected rather than piped into the loop: a pipeline runs the loop body in a
 # subshell, and FAILED_EVALS would be discarded when it exits.
-while IFS=$'\t' read -r model_path task_path n_shot eval_suite decontaminated
+while IFS=$'\t' read -r model_path task_path n_shot eval_suite lm_eval_model lm_eval_model_args decontaminated
 do
     # Remove trailing carriage returns if script is edited on Windows
     model_path=$(echo "$model_path" | tr -d '\r')
@@ -154,7 +161,7 @@ do
 
     # Build bind paths: always mount the shared eval directory, and additionally
     # bind the directory that contains the model checkpoint when the path exists
-    BIND_PATHS="$EVAL_BASE_DIR:$EVAL_BASE_DIR,$HF_HOME:$HF_HOME,$HF_DATASETS_CACHE:$HF_DATASETS_CACHE${{LM_EVAL_INCLUDE_PATH:+,$$LM_EVAL_INCLUDE_PATH:$$LM_EVAL_INCLUDE_PATH}}${{LIGHTEVAL_CUSTOM_TASKS:+,$$LIGHTEVAL_CUSTOM_TASKS:$$LIGHTEVAL_CUSTOM_TASKS}}"
+    BIND_PATHS="$EVAL_BASE_DIR:$EVAL_BASE_DIR,$HF_HOME:$HF_HOME,$HF_DATASETS_CACHE:$HF_DATASETS_CACHE${{LM_EVAL_INCLUDE_PATH:+,$$LM_EVAL_INCLUDE_PATH:$$LM_EVAL_INCLUDE_PATH}}${{LM_EVAL_MODELS_DIR:+,$$LM_EVAL_MODELS_DIR:$$LM_EVAL_MODELS_DIR}}${{LIGHTEVAL_CUSTOM_TASKS:+,$$LIGHTEVAL_CUSTOM_TASKS:$$LIGHTEVAL_CUSTOM_TASKS}}"
 
     if [ -e "$model_path" ]; then
         # If the model_path is a file, bind its parent directory; otherwise bind the dir itself
@@ -235,8 +242,20 @@ do
             else
                 unset OELLM_DECONTAMINATED_SAMPLES SINGULARITYENV_OELLM_DECONTAMINATED_SAMPLES
             fi
-            run_python -m lm_eval --model hf \
-                --model_args pretrained="$model_path",trust_remote_code=True \
+            # A bundled model class (custom_lm_eval_models/) has to be registered
+            # before lm-eval builds the model, which run_lm_eval.py does. The task's
+            # extra model args are ';'-separated in jobs.csv.
+            LM_EVAL_ENTRY="-m lm_eval"
+            if [ "$lm_eval_model" != "hf" ]; then
+                LM_EVAL_ENTRY="$LM_EVAL_MODELS_DIR/run_lm_eval.py"
+            fi
+            LM_EVAL_EXTRA_MODEL_ARGS=""
+            if [ "$lm_eval_model_args" != "-" ]; then
+                LM_EVAL_EXTRA_MODEL_ARGS=",${{lm_eval_model_args//;/,}}"
+            fi
+            echo "  lm-eval model: $lm_eval_model$LM_EVAL_EXTRA_MODEL_ARGS"
+            run_python $LM_EVAL_ENTRY --model "$lm_eval_model" \
+                --model_args "pretrained=$model_path,trust_remote_code=True$LM_EVAL_EXTRA_MODEL_ARGS" \
                 --tasks "$task_path" \
                 --num_fewshot "$n_shot" \
                 --output_path "$EVAL_OUT_DIR/$RUN_NAME.json" \

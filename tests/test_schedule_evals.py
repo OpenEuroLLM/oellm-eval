@@ -4,6 +4,7 @@ from importlib.resources import files
 from pathlib import Path
 from unittest.mock import patch
 
+import pandas as pd
 import pytest
 import yaml
 
@@ -177,6 +178,92 @@ def test_schedule_evals_passes_bundled_lighteval_custom_tasks(tmp_path):
     assert f'LIGHTEVAL_CUSTOM_TASKS="{Path(str(bundled)).resolve()}"' in sbatch_content
     assert '--custom-tasks "$LIGHTEVAL_CUSTOM_TASKS"' in sbatch_content
     assert ",$LIGHTEVAL_CUSTOM_TASKS:$LIGHTEVAL_CUSTOM_TASKS" in sbatch_content
+
+
+def _jobs(tmp_path, env=None, **kwargs) -> pd.DataFrame:
+    with (
+        patch("oellm.main._load_cluster_env"),
+        patch("oellm.main._num_jobs_in_queue", return_value=0),
+        patch.dict(
+            os.environ,
+            {"EVAL_OUTPUT_DIR": str(tmp_path), "LM_EVAL_MODEL_ARGS": "", **(env or {})},
+        ),
+    ):
+        schedule_evals(
+            skip_checks=True, venv_path=str(Path(sys.prefix)), dry_run=True, **kwargs
+        )
+    return pd.read_csv(next(tmp_path.glob("**/jobs.csv")), keep_default_na=False)
+
+
+LONGPPL_ARGS = "max_length=32768;allow_truncation=true"
+
+
+def test_a_task_s_lm_eval_model_and_args_reach_jobs_csv(tmp_path):
+    jobs = _jobs(
+        tmp_path,
+        models="EleutherAI/pythia-70m",
+        task_groups="crosslingual-longppl[fin_Latn],sib200-eu[eng_Latn]",
+    )
+
+    # Read by position in the job script, after an empty decontaminated column.
+    assert list(jobs.columns[4:]) == [
+        "decontaminated",
+        "lm_eval_model",
+        "lm_eval_model_args",
+    ]
+    rows = jobs.set_index("task_path")
+    assert tuple(rows.loc["crosslingual_longppl_fi", jobs.columns[4:]]) == (
+        "",
+        "longppl_hf",
+        LONGPPL_ARGS,
+    )
+    assert tuple(rows.loc["sib200_eng_Latn", jobs.columns[4:]]) == ("", "", "")
+
+
+def test_a_task_scheduled_by_name_keeps_its_lm_eval_model(tmp_path):
+    jobs = _jobs(
+        tmp_path,
+        models="EleutherAI/pythia-70m",
+        tasks="crosslingual_longppl_fi",
+        n_shot=0,
+    )
+    assert tuple(jobs.loc[0, ["lm_eval_model", "lm_eval_model_args"]]) == (
+        "longppl_hf",
+        LONGPPL_ARGS,
+    )
+
+
+def test_lm_eval_model_args_from_the_environment_reach_only_bundled_models(tmp_path):
+    jobs = _jobs(
+        tmp_path,
+        env={"LM_EVAL_MODEL_ARGS": "max_length=8192,auto_rope_scaling=false"},
+        models="EleutherAI/pythia-70m",
+        task_groups="crosslingual-longppl[fin_Latn],sib200-eu[eng_Latn]",
+    )
+    rows = jobs.set_index("task_path")["lm_eval_model_args"]
+    assert rows["crosslingual_longppl_fi"] == (
+        f"{LONGPPL_ARGS};max_length=8192;auto_rope_scaling=false"
+    )
+    assert rows["sib200_eng_Latn"] == ""
+
+
+def test_jobs_csv_round_trips_through_eval_csv_path(tmp_path):
+    """`*_missing.csv` is rescheduled with --eval_csv_path, so its rows must come
+    back unchanged; a jobs.csv from before the model columns runs them on hf."""
+    first = _jobs(
+        tmp_path / "a",
+        models="EleutherAI/pythia-70m",
+        task_groups="crosslingual-longppl[fin_Latn],sib200-eu[eng_Latn]",
+    )
+    first.to_csv(tmp_path / "missing.csv", index=False)
+    first.iloc[:, :4].to_csv(tmp_path / "legacy.csv", index=False)
+
+    again = _jobs(tmp_path / "b", eval_csv_path=str(tmp_path / "missing.csv"))
+    legacy = _jobs(tmp_path / "c", eval_csv_path=str(tmp_path / "legacy.csv"))
+
+    key = ["task_path", "lm_eval_model", "lm_eval_model_args"]
+    assert sorted(map(tuple, again[key].values)) == sorted(map(tuple, first[key].values))
+    assert list(legacy.columns) == ["model_path", "task_path", "n_shot", "eval_suite"]
 
 
 def test_schedule_evals_slurm_template_var_invalid_json(tmp_path):

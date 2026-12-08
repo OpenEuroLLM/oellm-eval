@@ -53,6 +53,7 @@ TEMPLATE_FIELDS = {
     "log_samples": "",
     "venv_path": "",
     "lm_eval_include_path": "/tmp/tasks",
+    "lm_eval_models_dir": "/tmp/models",
     "lighteval_custom_tasks": "/tmp/custom_tasks.py",
     "hf_hub_offline": 1,
     "additional_model_args": "batch_size=32",
@@ -97,13 +98,15 @@ def _batches(rows: list[str], tasks_per_job: int = 8) -> list[dict[str, str]]:
     assert result.returncode == 0, result.stderr
     batches = []
     for line in result.stdout.rstrip("\n").split("\n"):
-        model, tasks, n_shot, suite, decontaminated = line.split("\t")
+        model, tasks, n_shot, suite, lm_model, lm_args, decontaminated = line.split("\t")
         batches.append(
             {
                 "model": model,
                 "tasks": tasks,
                 "n_shot": n_shot,
                 "suite": suite,
+                "lm_model": lm_model,
+                "lm_args": lm_args,
                 "decontaminated": decontaminated,
             }
         )
@@ -259,7 +262,7 @@ def test_a_decontaminated_row_never_caches_requests() -> None:
     assert _lm_eval_setup(["agenttrove-0.0"], {})[0][0] == ""
     # The lm_eval call takes the flag from CACHE_ARGS alone.
     script = Template(_render()).safe_substitute({})
-    (call,) = re.findall(r"run_python -m lm_eval .*?EVAL_STATUS", script, re.S)
+    (call,) = re.findall(r"run_python \$LM_EVAL_ENTRY .*?EVAL_STATUS", script, re.S)
     assert "$CACHE_ARGS" in call
     assert "--cache_requests" not in call
 
@@ -277,3 +280,105 @@ def test_a_full_row_after_a_decontaminated_one_in_the_same_job_runs_as_alone() -
     few-shot examples in a full run."""
     _, full = _lm_eval_setup(["agenttrove-0.0", ""], {})
     assert full == ["--cache_requests true", "", ""]
+
+
+LONGPPL_ARGS = "max_length=32768;allow_truncation=true"
+
+
+@requires_awk
+def test_lm_eval_model_and_its_args_are_batch_boundaries() -> None:
+    """--model and --model_args are per-invocation too."""
+    rows = [
+        f"{MODEL_A},sib200_eus_Latn,0,lm-eval-harness",
+        f"{MODEL_A},crosslingual_longppl_fi,0,lm-eval-harness,,longppl_hf,{LONGPPL_ARGS}",
+        f"{MODEL_A},crosslingual_longppl_sv,0,lm-eval-harness,,longppl_hf,{LONGPPL_ARGS}",
+        f"{MODEL_A},crosslingual_longppl_et,0,lm-eval-harness,,longppl_hf,max_length=8192",
+        f"{MODEL_A},crosslingual_longppl_da,0,lm-eval-harness,,longppl_hf,",
+    ]
+    assert [(b["tasks"], b["lm_model"], b["lm_args"]) for b in _batches(rows)] == [
+        ("sib200_eus_Latn", "hf", "-"),
+        ("crosslingual_longppl_fi,crosslingual_longppl_sv", "longppl_hf", LONGPPL_ARGS),
+        ("crosslingual_longppl_et", "longppl_hf", "max_length=8192"),
+        ("crosslingual_longppl_da", "longppl_hf", "-"),
+    ]
+
+
+@requires_awk
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash not available")
+def test_the_job_reads_each_batch_s_fields_into_their_own_variables() -> None:
+    """bash's read merges empty tab-separated fields, so an empty decontaminated
+    list must not shift the model columns into the wrong variables."""
+    rows = [
+        f"{MODEL_A},crosslingual_longppl_fi,0,lm-eval-harness,,longppl_hf,{LONGPPL_ARGS}",
+        f"{MODEL_A},mmlu,5,lm-eval-harness,agenttrove-0.0",
+        f"{MODEL_A},sib200_eus_Latn,0,lm-eval-harness",
+    ]
+    (read_line,) = re.findall(r"^while IFS=.* read -r .*$", _render(), re.M)
+    script = (
+        f"awk -F, -v max_tasks=8 -v OFS='\t' \"$PROGRAM\" <<'EOF' | {read_line}\n"
+        + "\n".join(rows)
+        + '\nEOF\ndo echo "$task_path|$lm_eval_model|$lm_eval_model_args|$decontaminated"; done'
+    )
+    result = subprocess.run(
+        ["bash", "-c", script],
+        env={"PATH": os.environ["PATH"], "PROGRAM": _awk_program()},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.splitlines() == [
+        f"crosslingual_longppl_fi|longppl_hf|{LONGPPL_ARGS}|",
+        "mmlu|hf|-|agenttrove-0.0",
+        "sib200_eus_Latn|hf|-|",
+    ]
+
+
+def _lm_eval_argv(lm_eval_model: str, lm_eval_model_args: str) -> list[str]:
+    """The arguments the job passes to python for a row, one per element."""
+    script = Template(_render()).safe_substitute({})
+    match = re.search(
+        r'^ *LM_EVAL_ENTRY="-m lm_eval"$.*?^ *EVAL_STATUS=\$\?$', script, re.S | re.M
+    )
+    assert match, "lm-eval invocation not found in the rendered template"
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            "run_python() { printf '=%s\\n' \"$@\"; }\n"
+            f'model_path=/m\nlm_eval_model="{lm_eval_model}"\n'
+            f'lm_eval_model_args="{lm_eval_model_args}"\n{match.group(0)}',
+        ],
+        env={"PATH": os.environ["PATH"], "LM_EVAL_MODELS_DIR": "/tmp/models"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return [line[1:] for line in result.stdout.splitlines() if line[:1] == "="]
+
+
+def _model_args(argv: list[str]) -> str:
+    return argv[argv.index("--model_args") + 1]
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash not available")
+def test_a_bundled_lm_eval_model_runs_through_the_launcher_with_its_args() -> None:
+    argv = _lm_eval_argv("longppl_hf", "max_length=32768;tokenizer=/tmp/tok copy")
+    assert argv[: argv.index("--model") + 2] == [
+        "/tmp/models/run_lm_eval.py",
+        "--model",
+        "longppl_hf",
+    ]
+    # One argument even with a space in a value.
+    assert _model_args(argv) == (
+        "pretrained=/m,trust_remote_code=True,max_length=32768,tokenizer=/tmp/tok copy"
+    )
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash not available")
+def test_hf_runs_stock_lm_eval_with_the_task_s_model_args() -> None:
+    plain = _lm_eval_argv("hf", "-")
+    assert plain[:4] == ["-m", "lm_eval", "--model", "hf"]
+    assert _model_args(plain) == "pretrained=/m,trust_remote_code=True"
+    assert _model_args(_lm_eval_argv("hf", "max_length=8192")) == (
+        "pretrained=/m,trust_remote_code=True,max_length=8192"
+    )
