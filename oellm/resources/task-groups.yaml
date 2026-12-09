@@ -634,6 +634,79 @@ task_groups:
       - task: "global_piqa_prompted_{lang}"
         subset: "{lang}"
 
+  # Lingsoft fluency (openeurollm/multilingual-lingsoft-fluency-benchmark): pick
+  # the most fluent of seven candidate texts for a blank in a passage. Custom
+  # lm-eval tasks in custom_lm_eval_tasks/lingsoft_fluency, one HF config per
+  # set and language. Two forms of every task: cloze (cf, for base models) and
+  # pairwise (42 ordered A/B prompts per item, for base and instruction-tuned
+  # models). Three sets: shared test items with manual labels, shared test
+  # items with automatic labels, and a broad automatically labelled set.
+  lingsoft-fluency-manual-cf:
+    description: "Lingsoft fluency, shared test set with manual labels (1,633 items), cloze (5-shot, acc_norm)."
+    suite: lm-eval-harness
+    metric: acc_norm
+    n_shots: [5]
+    dataset: openeurollm/multilingual-lingsoft-fluency-benchmark
+    valid_langs: [cs, da, de, el, fi, it, sk, sv]
+    tasks:
+      - task: "lfbx_shared_test_manuallabel_{lang}_cf"
+        subset: "shared_manual_{lang}"
+
+  lingsoft-fluency-manual-pairwise:
+    description: "Lingsoft fluency, shared test set with manual labels (1,633 items), pairwise (5-shot, item_copeland_acc)."
+    suite: lm-eval-harness
+    metric: item_copeland_acc
+    n_shots: [5]
+    dataset: openeurollm/multilingual-lingsoft-fluency-benchmark
+    valid_langs: [cs, da, de, el, fi, it, sk, sv]
+    tasks:
+      - task: "lfbx_shared_test_manuallabel_{lang}_pairwise"
+        subset: "shared_manual_{lang}"
+
+  lingsoft-fluency-auto-cf:
+    description: "Lingsoft fluency, shared test set with automatic labels (2,962 items), cloze (5-shot, acc_norm)."
+    suite: lm-eval-harness
+    metric: acc_norm
+    n_shots: [5]
+    dataset: openeurollm/multilingual-lingsoft-fluency-benchmark
+    valid_langs: [bg, es, et, fr, ga, hr, hu, lt, lv, mt, nl, pl, pt, ro, sl]
+    tasks:
+      - task: "lfbx_shared_test_autolabel_{lang}_cf"
+        subset: "shared_auto_{lang}"
+
+  lingsoft-fluency-auto-pairwise:
+    description: "Lingsoft fluency, shared test set with automatic labels (2,962 items), pairwise (5-shot, item_copeland_acc)."
+    suite: lm-eval-harness
+    metric: item_copeland_acc
+    n_shots: [5]
+    dataset: openeurollm/multilingual-lingsoft-fluency-benchmark
+    valid_langs: [bg, es, et, fr, ga, hr, hu, lt, lv, mt, nl, pl, pt, ro, sl]
+    tasks:
+      - task: "lfbx_shared_test_autolabel_{lang}_pairwise"
+        subset: "shared_auto_{lang}"
+
+  lingsoft-fluency-broad-cf:
+    description: "Lingsoft fluency, broad test set with automatic labels (14,675 items), cloze (5-shot, acc_norm)."
+    suite: lm-eval-harness
+    metric: acc_norm
+    n_shots: [5]
+    dataset: openeurollm/multilingual-lingsoft-fluency-benchmark
+    valid_langs: [bg, cs, da, de, el, es, et, fi, fr, ga, hr, hu, it, lt, lv, mt, nl, pl, pt, ro, sk, sl, sv]
+    tasks:
+      - task: "lfbx_broad_test_autolabel_{lang}_cf"
+        subset: "broad_auto_{lang}"
+
+  lingsoft-fluency-broad-pairwise:
+    description: "Lingsoft fluency, broad test set with automatic labels (14,675 items), pairwise (5-shot, item_copeland_acc)."
+    suite: lm-eval-harness
+    metric: item_copeland_acc
+    n_shots: [5]
+    dataset: openeurollm/multilingual-lingsoft-fluency-benchmark
+    valid_langs: [bg, cs, da, de, el, es, et, fi, fr, ga, hr, hu, it, lt, lv, mt, nl, pl, pt, ro, sk, sl, sv]
+    tasks:
+      - task: "lfbx_broad_test_autolabel_{lang}_pairwise"
+        subset: "broad_auto_{lang}"
+
   # PolyMath ships 4 difficulty tiers (low/medium/high/top); each is a
   # separate group so a tier can be run in isolation. EU languages only
   # (de/en/es/fr/it/pt); 0-shot generative, \boxed{} answer + exact_match.
@@ -1140,3 +1213,15 @@ super_groups:
       - task: sib200-eu
       - task: xcopa-eu
       - task: xcsqa-eu
+
+  lingsoft-fluency-cf:
+    description: "Lingsoft fluency, both shared test sets (manual and automatic labels, 23 languages), cloze."
+    task_groups:
+      - task: lingsoft-fluency-manual-cf
+      - task: lingsoft-fluency-auto-cf
+
+  lingsoft-fluency-pairwise:
+    description: "Lingsoft fluency, both shared test sets (manual and automatic labels, 23 languages), pairwise."
+    task_groups:
+      - task: lingsoft-fluency-manual-pairwise
+      - task: lingsoft-fluency-auto-pairwise
