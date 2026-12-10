@@ -24,6 +24,33 @@ oellm-eval schedule --models "sshleifer/tiny-gpt2" \
 
 This model is useful for checking the evaluation pipeline; its score is not a meaningful model-quality benchmark.
 
+## Lingsoft fluency
+
+The `lingsoft-fluency-*` groups run the [multilingual Lingsoft fluency benchmark](https://huggingface.co/datasets/openeurollm/multilingual-lingsoft-fluency-benchmark) (LFBx): each item is a passage with a blank and seven candidate texts for it, one of them the most fluent. The tasks live in `oellm/resources/custom_lm_eval_tasks/lingsoft_fluency` and keep the lm-eval task names (`lfbx_<set>_<lang>_<form>`), prompts and scoring of the original definitions, which read local copies of the data. Every task is 5-shot, with the first five rows of the config's `fewshot` split as examples.
+
+The published data differs from those local copies, so scores from them are not directly comparable where it does. The shared sets are identical except for one Czech manual item, whose doubled comma is fixed. The broad set lacks the 150 "additional" items in each of Estonian, Irish, Hungarian, Lithuanian, Latvian, Maltese, Dutch and Polish; one of its five Polish few-shot examples is a different item, which changes every Polish broad prompt; and one German and one Dutch item have doubled punctuation fixed.
+
+Three sets, one HF config per set and language:
+
+| Groups | Set | Config | Languages | Items |
+|---|---|---|---|---|
+| `lingsoft-fluency-manual-{cf,pairwise}` | shared test, manual labels | `shared_manual_<lang>` | cs, da, de, el, fi, it, sk, sv | 1,633 |
+| `lingsoft-fluency-auto-{cf,pairwise}` | shared test, automatic labels | `shared_auto_<lang>` | bg, es, et, fr, ga, hr, hu, lt, lv, mt, nl, pl, pt, ro, sl | 2,962 |
+| `lingsoft-fluency-broad-{cf,pairwise}` | broad test, automatic labels | `broad_auto_<lang>` | all 23 | 14,675 |
+
+The super groups `lingsoft-fluency-shared-cf` and `lingsoft-fluency-shared-pairwise` run both shared sets.
+
+Each set has two forms:
+
+- **Cloze (`cf`)**, for base models: the passage up to the blank, continued after a newline by each candidate text. Primary metric `acc_norm`.
+- **Pairwise**, for base and instruction-tuned models: every ordered pair of an item's candidates as an A/B question, 42 prompts per item, scored by the log-likelihood of ` A` against ` B`. The few-shot examples pair the gold candidate with one distractor, alternating its position. Averaging each pair's two orders removes position bias; `item_copeland_acc` (primary, chance 1/7) is the share of items whose gold candidate wins the most such pairs, ties split. The other metrics are `gold_pair_acc_debiased` (gold-versus-distractor pairs won after averaging both orders, chance 0.5), `gold_pair_acc` (won in both orders, chance 0.25), `gold_acc`, `item_beats_all` and `first_choice_rate` (share answered ` A`, 0.5 without position bias). `--limit` counts prompts, not items: use a multiple of 42 (`--limit 42` is one whole item). Other limits can score an incomplete last item, which gives misleading item metrics rather than empty ones.
+
+Pairwise is the expensive form: the shared sets are 192,990 prompts and the broad set 616,350, about 3.2 times as many. On one MI325X with lm-eval's HF backend, both shared sets in both forms (46 tasks) took 2 to 3.3 hours for 8 to 9B models. The broad set is in the per-set groups only, not in the `lingsoft-fluency-shared-*` super groups, but the auto-generated `all` group includes it.
+
+```bash
+oellm-eval schedule --models "model-name" --task_groups "lingsoft-fluency-shared-cf,lingsoft-fluency-shared-pairwise"
+```
+
 ## YAML Structure
 
 ```yaml
@@ -112,8 +139,9 @@ code (e.g. `deu_Latn`) from, in order:
 4. A **lighteval-style `:lang` name suffix** (e.g. `gpqa_diamond:fi`), used when
    the `subset` is an HF config name that is not a language (`gpqa_diamond`,
    `default`).
-5. A **trailing language code in the task name** (e.g. `arc_challenge_mt_de`),
-   used only when no `subset` is given.
+5. A **trailing two-letter language code** in the `subset`, when it is an HF
+   config name such as `shared_manual_fi`, or in the task name when no `subset`
+   is given (e.g. `arc_challenge_mt_de`).
 
 The normaliser (`oellm/task_groups.py`) folds the many spellings benchmarks use
 (`de` / `deu_Latn` / `German` / `deu_latn`) onto one canonical code. To make a

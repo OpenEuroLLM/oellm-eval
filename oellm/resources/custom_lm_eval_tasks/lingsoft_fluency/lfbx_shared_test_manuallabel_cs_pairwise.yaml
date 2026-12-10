@@ -1,0 +1,3 @@
+dataset_name: shared_manual_cs
+include: _pairwise_template_yaml
+task: lfbx_shared_test_manuallabel_cs_pairwise

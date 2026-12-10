@@ -1,0 +1,26 @@
+# Lingsoft fluency, cloze form (for base models): the passage up to the blank,
+# continued by each of the seven candidate texts. Primary metric acc_norm.
+tag:
+  - lfbx
+  - lfbx_cf
+dataset_path: openeurollm/multilingual-lingsoft-fluency-benchmark
+test_split: test
+fewshot_split: fewshot
+num_fewshot: 5
+output_type: multiple_choice
+fewshot_config:
+  sampler: first_n
+doc_to_text: >-
+  {{ prompt.split('Passage:\n', 1)[1].split('[BLANK]', 1)[0].rstrip() }}
+doc_to_choice: "{{ candidate_texts }}"
+doc_to_target: "{{ gold }}"
+target_delimiter: "\n"
+metric_list:
+  - metric: acc
+    aggregation: mean
+    higher_is_better: true
+  - metric: acc_norm
+    aggregation: mean
+    higher_is_better: true
+metadata:
+  version: 1.0
