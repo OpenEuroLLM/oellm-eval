@@ -78,7 +78,7 @@ def test_bracket_scopes_lingsoft_by_config_suffix():
     """Lingsoft's subsets are HF configs named ``<set>_<lang>``; the trailing
     code places each task, so a bracket picks the set holding that language."""
     assert _resolve_task_languages("x", "shared_manual_fi") == ["fin_Latn"]
-    jobs = _expand_task_groups(["lingsoft-fluency-cf[fin_Latn|mlt_Latn]"])
+    jobs = _expand_task_groups(["lingsoft-fluency-shared-cf[fin_Latn|mlt_Latn]"])
     assert {j.task for j in jobs} == {
         "lfbx_shared_test_manuallabel_fi_cf",
         "lfbx_shared_test_autolabel_mt_cf",

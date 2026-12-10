@@ -1214,13 +1214,13 @@ super_groups:
       - task: xcopa-eu
       - task: xcsqa-eu
 
-  lingsoft-fluency-cf:
+  lingsoft-fluency-shared-cf:
     description: "Lingsoft fluency, both shared test sets (manual and automatic labels, 23 languages), cloze."
     task_groups:
       - task: lingsoft-fluency-manual-cf
       - task: lingsoft-fluency-auto-cf
 
-  lingsoft-fluency-pairwise:
+  lingsoft-fluency-shared-pairwise:
     description: "Lingsoft fluency, both shared test sets (manual and automatic labels, 23 languages), pairwise."
     task_groups:
       - task: lingsoft-fluency-manual-pairwise

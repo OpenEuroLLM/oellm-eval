@@ -48,6 +48,8 @@ _LANG_ALIAS = {
     "et": "est_Latn",
     "fi": "fin_Latn",
     "hu": "hun_Latn",
+    "ga": "gle_Latn",
+    "mt": "mlt_Latn",
     "lv": "lvs_Latn",
     "sk": "slk_Latn",
     "sl": "slv_Latn",
@@ -58,8 +60,6 @@ _LANG_ALIAS = {
     "ca": "cat_Latn",
     "eu": "eus_Latn",
     "gl": "glg_Latn",
-    "ga": "gle_Latn",
-    "mt": "mlt_Latn",
     # openai/MMMLU locale codes (lang_REGION)
     "de_de": "deu_Latn",
     "es_la": "spa_Latn",

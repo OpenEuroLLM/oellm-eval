@@ -4,6 +4,7 @@ import importlib.util
 import itertools
 from importlib.resources import files
 
+import datasets
 import pytest
 import yaml
 
@@ -44,7 +45,6 @@ def test_task_files_match_the_groups():
 
 @pytest.fixture(scope="module")
 def utils():
-    pytest.importorskip("datasets")
     spec = importlib.util.spec_from_file_location(
         "lingsoft_utils_pairwise", str(TASK_DIR / "utils_pairwise.py")
     )
@@ -73,8 +73,6 @@ def _doc():
 def test_process_docs_asks_every_ordered_pair(utils):
     """An item becomes 42 A/B prompts, one per ordered pair of its candidates,
     and the target is the position of the gold candidate when it is shown."""
-    import datasets
-
     rows = list(utils.process_docs(datasets.Dataset.from_list([_doc()])))
     assert {(r["first"], r["second"]) for r in rows} == set(
         itertools.permutations(CANDIDATES, 2)
@@ -93,8 +91,6 @@ def test_process_docs_asks_every_ordered_pair(utils):
 def _scores(utils, prefer_a, quality):
     """Every metric for one item, from a model whose log-likelihood margin of
     " A" over " B" is ``prefer_a`` plus the quality difference of the two texts."""
-    import datasets
-
     streams = {m: [] for m in METRICS}
     for row in utils.process_docs(datasets.Dataset.from_list([_doc()])):
         margin = prefer_a + quality[row["first"]] - quality[row["second"]]
@@ -120,8 +116,9 @@ def test_aggregations_reward_a_model_that_ranks_gold_first(utils):
 
 
 def test_aggregations_give_position_bias_no_credit(utils):
-    """A model that always answers " A" ties every pair once both orders are
-    averaged: Copeland splits the item seven ways and no gold pair is won."""
+    """A model with the same margin for " A" on every prompt ties every pair once
+    both orders are averaged: Copeland splits the item seven ways and no gold
+    pair is won."""
     scores = _scores(utils, prefer_a=1.0, quality=dict.fromkeys(CANDIDATES, 0.0))
     assert scores["item_copeland_acc"] == pytest.approx(1 / 7)
     assert scores["item_beats_all"] == 0.0
