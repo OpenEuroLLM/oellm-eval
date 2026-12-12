@@ -421,7 +421,13 @@ def schedule_evals(
         return None
 
     df["eval_suite"] = df["eval_suite"].str.lower()
-    if limit and df["eval_suite"].eq("evalchemy").any():
+    uses_evalchemy = df["eval_suite"].eq("evalchemy").any()
+    if uses_evalchemy and not venv_path and not download_only:
+        raise ValueError(
+            "Evalchemy tasks require --venv_path. Container mode does not support "
+            "them. See docs/VENV.md#evalchemy-reasoning for setup."
+        )
+    if limit and uses_evalchemy:
         logging.warning(
             "evalchemy benchmarks ignore --limit %s and run their debug subset instead "
             "(the first 2 questions, 10 for LiveCodeBench).",

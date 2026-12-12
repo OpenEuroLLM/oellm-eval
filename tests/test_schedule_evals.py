@@ -43,6 +43,48 @@ def test_schedule_evals(tmp_path, n_shot, task_groups):
         )
 
 
+def test_schedule_reasoning_requires_evalchemy_venv(schedule_env, tmp_path):
+    with (
+        patch("oellm.main._num_jobs_in_queue", return_value=0),
+        patch("oellm.main.subprocess.run") as run,
+    ):
+        run.return_value.stdout = "Submitted batch job 123"
+        with pytest.raises(ValueError, match="Evalchemy tasks require --venv_path"):
+            schedule_evals(
+                models="openeurollm/prelude-base",
+                task_groups="reasoning",
+                skip_checks=True,
+            )
+    run.assert_not_called()
+    assert not list(tmp_path.glob("**/jobs.csv"))
+
+
+def test_download_reasoning_does_not_require_evalchemy_venv(schedule_env, tmp_path):
+    with patch("oellm.main.subprocess.run") as run:
+        schedule_evals(
+            models="openeurollm/prelude-base",
+            task_groups="reasoning",
+            skip_checks=True,
+            download_only=True,
+        )
+    run.assert_not_called()
+    assert not list(tmp_path.glob("**/jobs.csv"))
+
+
+def test_schedule_reasoning_keeps_all_tasks(schedule_env, tmp_path):
+    with patch("oellm.main._num_jobs_in_queue", return_value=0):
+        schedule_evals(
+            models="openeurollm/prelude-base",
+            task_groups="reasoning",
+            skip_checks=True,
+            venv_path=sys.prefix,
+            dry_run=True,
+        )
+    jobs = next(tmp_path.glob("**/jobs.csv")).read_text().splitlines()[1:]
+    assert len(jobs) == 10
+    assert sum(row.endswith(",evalchemy") for row in jobs) == 7
+
+
 def test_schedule_evals_slurm_template_var_overrides(tmp_path):
     """Verify --slurm_template_var JSON overrides appear in the generated sbatch."""
     with (
