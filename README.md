@@ -59,6 +59,7 @@ Available task groups:
 - `include` - INCLUDE benchmarks
 - `gpqa-diamond` - GPQA Diamond, generative (0-shot, pass@1, up to 32768 new tokens) for instruct/reasoning checkpoints, in English and Finnish (professionally post-edited `LumiOpen/GPQA-FI`). English reads the gated `Idavidrein/gpqa`, so the HF token must have access. Defined as custom lighteval tasks, see [docs/TASKS.md](docs/TASKS.md#custom-lighteval-tasks). Schedule it separately with a small `BATCH_SIZE`, see [Lighteval Batch Size](#lighteval-batch-size)
 - `toxigen` - ToxiGen hate speech detection benchmark (English, 0-shot, accuracy); see [benchmark details](docs/TASKS.md#toxigen)
+- `reasoning` - Ten reasoning benchmarks across lm-eval-harness and Evalchemy. Requires `--venv_path`; see [Evalchemy setup](docs/VENV.md#evalchemy-reasoning).
 
 Super groups combine multiple task groups:
 - `oellm-multilingual` - All multilingual benchmarks combined
