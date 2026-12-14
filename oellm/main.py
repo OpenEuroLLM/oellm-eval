@@ -1455,16 +1455,22 @@ def collect_results(
         logging.info(f"Completed jobs: {completed_count}")
         logging.info(f"Missing jobs: {len(missing_jobs)}")
 
+        # Change only the final CSV suffix, preserving compression and parent paths.
+        output = Path(output_csv)
+        match = re.fullmatch(r"(.*)\.csv(\..*)?", output.name, re.IGNORECASE)
+        missing_csv = output.with_name(
+            f"{match[1]}_missing.csv{match[2] or ''}"
+            if match
+            else f"{output.name}_missing.csv"
+        )
+        if not missing_jobs and missing_csv.is_file():
+            logging.warning(
+                "No missing jobs. This check did not update the existing file %s. "
+                "Do not use it to reschedule this run.",
+                missing_csv,
+            )
         if len(missing_jobs) > 0:
             missing_df = pd.DataFrame(missing_jobs)
-            # Change only the final CSV suffix, preserving compression and parent paths.
-            output = Path(output_csv)
-            match = re.fullmatch(r"(.*)\.csv(\..*)?", output.name, re.IGNORECASE)
-            missing_csv = output.with_name(
-                f"{match[1]}_missing.csv{match[2] or ''}"
-                if match
-                else f"{output.name}_missing.csv"
-            )
             missing_df.to_csv(missing_csv, index=False)
             logging.info(f"Missing jobs saved to: {missing_csv}")
             logging.info(

@@ -19,6 +19,7 @@ the user to re-run it, spending cluster time on work that already finished.
 import json
 import logging
 from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -269,3 +270,25 @@ def test_check_keeps_csv_in_directory_name(tmp_path: Path) -> None:
     )
     _collect(case_dir)
     assert _missing(case_dir)["task_path"].tolist() == ["mmlu"]
+
+
+def test_check_warns_about_previous_report_after_completion(tmp_path: Path) -> None:
+    case_dir = _write_case(
+        tmp_path,
+        "run",
+        {"model_name": MODEL, "results": {}},
+        [{"model_path": MODEL, "task_path": "winogrande", "n_shot": 5}],
+    )
+    _collect(case_dir)
+    report = case_dir / "eval_results_missing.csv"
+    original = report.read_bytes()
+    payload = {
+        "model_name": MODEL,
+        "results": {"winogrande": _metrics(acc=0.72)},
+        "n-shot": {"winogrande": 5},
+    }
+    (case_dir / "results" / "a1b2c3d4e5.json").write_text(json.dumps(payload))
+    with patch.object(logging, "warning") as warning:
+        assert _collect(case_dir)["task"].tolist() == ["winogrande"]
+    assert report.read_bytes() == original
+    assert any(report in call.args for call in warning.call_args_list)
