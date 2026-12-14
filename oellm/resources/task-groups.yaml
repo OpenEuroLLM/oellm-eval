@@ -798,6 +798,38 @@ task_groups:
         dataset: LumiOpen/GPQA-FI
         subset: default
 
+  # Multilingual AIME from LumiOpen, custom lighteval tasks in
+  # custom_lighteval_tasks/reasoning/reasoning.py. Generative, 0-shot, greedy pass@1
+  # with up to 32768 new tokens: meant for reasoning checkpoints. Long generations
+  # need a small lighteval BATCH_SIZE, see README "Lighteval Batch Size".
+  aime2025:
+    description: "AIME 2025, generative 0-shot greedy pass@1 (en original, human-translated LumiOpen/mAIME2025)."
+    suite: lighteval
+    metric: "pass@k:k=1&n=1"
+    n_shots: [0]
+    valid_langs: [cs, da, de, fi, sk, sv]
+    tasks:
+      - task: "maime25:en"
+        dataset: yentinglin/aime_2025
+        subset: default
+      - task: "maime25:{lang}"
+        dataset: LumiOpen/mAIME2025
+        subset: "{lang}_combined"
+
+  aime2026:
+    description: "AIME 2026, generative 0-shot greedy pass@1 (en original, human-translated LumiOpen/mAIME2026)."
+    suite: lighteval
+    metric: "pass@k:k=1&n=1"
+    n_shots: [0]
+    valid_langs: [da, fi]
+    tasks:
+      - task: "maime26:en"
+        dataset: math-ai/aime26
+        subset: default
+      - task: "maime26:{lang}"
+        dataset: LumiOpen/mAIME2026
+        subset: "{lang}_combined"
+
   # Every task holding a test row agenttrove-0.0 marked, in every language, run
   # without the marked rows (oellm/decontaminated.py), with its usual shots.
   decontaminated-agenttrove-0.0:

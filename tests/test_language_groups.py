@@ -63,14 +63,16 @@ def test_bracket_allows_per_group_languages():
 
 def test_lighteval_colon_suffix_resolves_language():
     """Custom lighteval tasks carry an HF config name as subset (``gpqa_diamond``,
-    ``default``) and encode their language as a ``:lang`` name suffix."""
+    ``default``, ``fi_combined``) and encode their language as a ``:lang`` suffix."""
     assert _resolve_task_languages("gpqa_diamond:en", "gpqa_diamond") == ["eng_Latn"]
     assert _resolve_task_languages("gpqa_diamond:fi", "default") == ["fin_Latn"]
+    assert _resolve_task_languages("maime25:fi", "fi_combined") == ["fin_Latn"]
+    assert _resolve_task_languages("maime26:en", "default") == ["eng_Latn"]
 
 
 def test_bracket_scopes_custom_lighteval_group():
-    jobs = _expand_task_groups(["gpqa-diamond[fin_Latn]"])
-    assert {j.task for j in jobs} == {"gpqa_diamond:fi"}
+    jobs = _expand_task_groups(["gpqa-diamond[fin_Latn]", "aime2025[fin_Latn]"])
+    assert {j.task for j in jobs} == {"gpqa_diamond:fi", "maime25:fi"}
     assert {j.suite for j in jobs} == {"lighteval"}
 
 

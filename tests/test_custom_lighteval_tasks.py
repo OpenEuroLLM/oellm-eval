@@ -7,6 +7,7 @@ eval time, not at schedule time.
 """
 
 import importlib.util
+import sys
 from importlib.resources import files
 
 import pytest
@@ -15,15 +16,15 @@ from oellm.task_groups import _select_tasks
 
 pytest.importorskip("lighteval")
 
-CUSTOM_GROUPS = ["gpqa-diamond"]
+CUSTOM_GROUPS = ["gpqa-diamond", "aime2025", "aime2026"]
+REASONING = (
+    files("oellm.resources") / "custom_lighteval_tasks" / "reasoning" / "reasoning.py"
+)
 
 
 @pytest.fixture(scope="module")
 def reasoning():
-    path = (
-        files("oellm.resources") / "custom_lighteval_tasks" / "reasoning" / "reasoning.py"
-    )
-    spec = importlib.util.spec_from_file_location("reasoning", str(path))
+    spec = importlib.util.spec_from_file_location("reasoning", str(REASONING))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -50,11 +51,8 @@ def test_custom_tasks_load_alongside_builtin_registry(custom_tasks):
     lighteval rejects custom names that collide with built-in tasks."""
     from lighteval.tasks.registry import Registry
 
-    path = (
-        files("oellm.resources") / "custom_lighteval_tasks" / "reasoning" / "reasoning.py"
-    )
     loaded = Registry.load_all_task_configs(
-        custom_tasks=str(path), load_multilingual=True
+        custom_tasks=str(REASONING), load_multilingual=True
     )
     assert set(custom_tasks) <= set(loaded)
 
@@ -163,6 +161,74 @@ def test_metric_reads_the_answer_line(custom_tasks, name, response, correct):
     scores = metric.compute_sample(doc=doc, model_response=ModelResponse(text=[text]))
 
     assert scores == {"gpqa_pass@k:k=1": 1.0 if correct else 0.0}
+
+
+# --- AIME --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "record", "response", "correct"),
+    [
+        (
+            "maime25:en",
+            {"problem": "Find 2+2.", "answer": "4"},
+            "So 4. Therefore, the final answer is: $\\boxed{{{answer}}}$. I hope it is correct",
+            True,
+        ),
+        (
+            "maime25:fi",
+            {"question": "Laske 2+2.", "solution": "4"},
+            "Näin ollen lopullinen vastaus on: $\\boxed{{{answer}}}$. Toivottavasti se on oikein",
+            True,
+        ),
+        (
+            "maime26:da",
+            {"question": "Beregn 2+2.", "solution": "4"},
+            "Derfor er det endelige svar: $\\boxed{{{wrong}}}$. Jeg håber, det er korrekt",
+            False,
+        ),
+    ],
+)
+def test_aime_scores_the_boxed_answer(custom_tasks, name, record, response, correct):
+    from lighteval.models.model_output import ModelResponse
+
+    task = custom_tasks[name]
+    doc = task.prompt_function(record, task_name=name)
+    question = record.get("problem") or record["question"]
+    assert question in doc.query and "\\boxed{ANSWER}" in doc.query
+    (metric,) = task.metrics
+    text = response.format(answer=doc.choices[0], wrong=int(doc.choices[0]) + 1)
+
+    scores = metric.compute_sample(doc=doc, model_response=ModelResponse(text=[text]))
+
+    assert scores == {"pass@k:k=1&n=1": 1.0 if correct else 0.0}
+
+
+# --- float32 matmul precision ------------------------------------------------
+
+
+def test_loading_the_tasks_as_a_job_does_keeps_full_matmul_precision(monkeypatch):
+    """lighteval's swiss_legal metrics lower float32 matmul precision for the
+    whole process when imported on a GPU (huggingface/lighteval#1414), which
+    ruins long generations. Loading the tasks the way the job template does must
+    leave it at full precision."""
+    import torch
+    from lighteval.tasks.registry import Registry
+
+    swiss_legal = "lighteval.tasks.multilingual.tasks.swiss_legal.metrics"
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda *_: (9, 0))
+    monkeypatch.delitem(sys.modules, swiss_legal, raising=False)
+    try:
+        Registry.load_all_task_configs(
+            custom_tasks=str(REASONING), load_multilingual=True
+        )
+        assert swiss_legal in sys.modules  # its side effect did run
+        assert torch.get_float32_matmul_precision() == "highest"
+        assert not torch.backends.cuda.matmul.allow_tf32
+    finally:
+        torch.set_float32_matmul_precision("highest")
+        torch.backends.cuda.matmul.allow_tf32 = False
 
 
 # --- corpus chrF, chrF++ and TER ---------------------------------------------

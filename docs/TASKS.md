@@ -140,10 +140,18 @@ rejects names that collide with its built-in tasks. Each registry entry's
 `dataset`/`subset` must equal the task's `hf_repo`/`hf_subset`, because compute
 nodes can only read what was pre-downloaded.
 
-The file also fixes lighteval's corpus chrF, chrF++ and TER while the installed
-lighteval still scores them on the first translation alone
-(huggingface/lighteval#1112). A file passed with `--lighteval_custom_tasks`
-replaces it, so FLORES chrF++ is wrong again unless that file copies the fix.
+The file also works around two lighteval bugs, for every lighteval run:
+
+- Loading the multilingual tasks (`--load-tasks-multilingual`) lowers float32
+  matmul precision for the whole process (huggingface/lighteval#1414), which
+  makes long generations from reasoning models degenerate into repetition. The
+  file restores full precision (`_restore_matmul_precision`).
+- corpus chrF, chrF++ and TER score the first translation alone
+  (huggingface/lighteval#1112); the file fixes them while the installed
+  lighteval still has the bug.
+
+A file passed with `--lighteval_custom_tasks` replaces it, so it has to copy both
+fixes, or long generations degenerate and FLORES chrF++ is wrong again.
 
 `tests/test_custom_lighteval_tasks.py` checks all of this and the prompts and metrics;
 it needs lighteval installed, which CI's `eval-base` environment does not have,
@@ -156,6 +164,13 @@ built-in's prompt and answer extraction, its Finnish task those of the LumiOpen
 lighteval fork, so the two languages are scored the same way. Both fix the
 answer order per question from a hash of the question; the built-in draws it
 from the process-global RNG, so it depends on the other tasks in the same run.
+
+The `aime2025`/`aime2026` groups (`maime25:{lang}`, `maime26:{lang}`) follow
+the LumiOpen lighteval fork's `maime.py`: its prompts for English, Finnish and
+Danish, new ones in the same form for Czech, German, Slovak and Swedish, and
+`\boxed{}` answer extraction, scored as greedy pass@1. Generations are capped at
+32768 new tokens, and there are no sampled variants (avg@64), which don't fit
+through `lighteval accelerate`; see README "Long generations".
 
 ## Bits-per-byte on your own text
 
