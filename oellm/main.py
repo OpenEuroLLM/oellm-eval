@@ -1457,7 +1457,14 @@ def collect_results(
 
         if len(missing_jobs) > 0:
             missing_df = pd.DataFrame(missing_jobs)
-            missing_csv = output_csv.replace(".csv", "_missing.csv")
+            # Change only the final CSV suffix, preserving compression and parent paths.
+            output = Path(output_csv)
+            match = re.fullmatch(r"(.*)\.csv(\..*)?", output.name, re.IGNORECASE)
+            missing_csv = output.with_name(
+                f"{match[1]}_missing.csv{match[2] or ''}"
+                if match
+                else f"{output.name}_missing.csv"
+            )
             missing_df.to_csv(missing_csv, index=False)
             logging.info(f"Missing jobs saved to: {missing_csv}")
             logging.info(
