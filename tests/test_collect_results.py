@@ -193,6 +193,41 @@ def test_results_without_groups_are_unaffected(tmp_path: Path) -> None:
     assert _missing(case_dir).empty
 
 
+@pytest.mark.parametrize(
+    ("reported", "scheduled", "missing"),
+    [
+        ("org/model", ["org/model", "org/model-large"], ["org/model-large"]),
+        ("iter_1", ["/run/iter_1", "/run/iter_10"], ["/run/iter_10"]),
+        ("model", ["a/model", "b/model"], ["a/model", "b/model"]),
+        ("model", ["model", "b/model"], ["b/model"]),
+        ("org/model", ["org/model,revision=v1"], []),
+        (
+            "org/model",
+            ["org/model,revision=v1", "org/model,revision=v2"],
+            ["org/model,revision=v1", "org/model,revision=v2"],
+        ),
+        ("model", ["/run/model/iter_1"], ["/run/model/iter_1"]),
+        ("iter_1", ["/run/iter_1"], []),
+        ("run", ["/local/run,old"], ["/local/run,old"]),
+    ],
+)
+def test_check_matches_at_most_one_scheduled_model(
+    tmp_path: Path, reported: str, scheduled: list[str], missing: list[str]
+) -> None:
+    payload = {
+        "model_name": reported,
+        "results": {"winogrande": _metrics(acc=0.72)},
+        "n-shot": {"winogrande": 5},
+    }
+    jobs = [
+        {"model_path": model, "task_path": "winogrande", "n_shot": 5}
+        for model in scheduled
+    ]
+    case_dir = _write_case(tmp_path, "models", payload, jobs)
+    _collect(case_dir)
+    assert _missing(case_dir)["model_path"].tolist() == missing
+
+
 def test_judgearena_metadata_is_collected_without_reading_artifact_json(
     tmp_path: Path,
 ) -> None:
