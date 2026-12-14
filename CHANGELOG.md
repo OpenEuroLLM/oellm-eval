@@ -42,6 +42,7 @@ it before comparing runs made with different versions.
 - lm-eval's code tasks (`mbpp`, `humaneval`) run: the job passes `--confirm_run_unsafe_code` and sets `HF_ALLOW_CODE_EVAL=1`.
 - `xcsqa-eu` names `acc` as its primary metric. It still named `acc_norm`, which #142 stopped computing, so `collect` kept every metric for XCSQA.
 - `collect` no longer reports lm-eval's `sample_len` document count as a metric for tasks outside the task groups or with `--fetch_all_metrics`.
+- `collect --check` writes missing jobs beside the results even when a directory name contains `.csv`. An output name without a lowercase `.csv` suffix no longer lets the missing jobs overwrite the scores. When all jobs are complete, the check warns if a previous missing-job report still exists.
 - `--limit` now shortens evalchemy's benchmarks (`reasoning`: MATH500, GPQADiamond, AIME24, ...). They ignored it and ran in full; they now get `--debug`, which runs the first 2 questions (10 for LiveCodeBench) whatever the limit, and `schedule` warns about it (#154).
 
 ### Removed

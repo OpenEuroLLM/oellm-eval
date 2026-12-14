@@ -19,6 +19,7 @@ the user to re-run it, spending cluster time on work that already finished.
 import json
 import logging
 from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -228,3 +229,66 @@ def test_judgearena_metadata_is_collected_without_reading_artifact_json(
         "arena_hard_v20.num_battles": 500,
     }
     assert _missing(case_dir).empty
+
+
+@pytest.mark.parametrize(
+    ("filename", "missing_filename"),
+    [
+        ("scores", "scores_missing.csv"),
+        ("scores.CSV", "scores_missing.csv"),
+        ("scores.csv", "scores_missing.csv"),
+        ("scores.csv.gz", "scores_missing.csv.gz"),
+        ("scores.csv.v2.csv", "scores.csv.v2_missing.csv"),
+    ],
+)
+def test_check_keeps_results_and_missing_jobs_separate(
+    tmp_path: Path, filename: str, missing_filename: str
+) -> None:
+    payload = {
+        "model_name": MODEL,
+        "results": {"winogrande": _metrics(acc=0.72)},
+        "n-shot": {"winogrande": 5},
+    }
+    jobs = [
+        {"model_path": MODEL, "task_path": task, "n_shot": 5}
+        for task in ("winogrande", "mmlu")
+    ]
+    case_dir = _write_case(tmp_path, "run", payload, jobs)
+    output = case_dir / filename
+    collect_results(str(case_dir), str(output), check=True)
+
+    assert pd.read_csv(output)["task"].tolist() == ["winogrande"]
+    assert pd.read_csv(case_dir / missing_filename)["task_path"].tolist() == ["mmlu"]
+
+
+def test_check_keeps_csv_in_directory_name(tmp_path: Path) -> None:
+    case_dir = _write_case(
+        tmp_path,
+        "run.csv",
+        {"model_name": MODEL, "results": {}},
+        [{"model_path": MODEL, "task_path": "mmlu", "n_shot": 5}],
+    )
+    _collect(case_dir)
+    assert _missing(case_dir)["task_path"].tolist() == ["mmlu"]
+
+
+def test_check_warns_about_previous_report_after_completion(tmp_path: Path) -> None:
+    case_dir = _write_case(
+        tmp_path,
+        "run",
+        {"model_name": MODEL, "results": {}},
+        [{"model_path": MODEL, "task_path": "winogrande", "n_shot": 5}],
+    )
+    _collect(case_dir)
+    report = case_dir / "eval_results_missing.csv"
+    original = report.read_bytes()
+    payload = {
+        "model_name": MODEL,
+        "results": {"winogrande": _metrics(acc=0.72)},
+        "n-shot": {"winogrande": 5},
+    }
+    (case_dir / "results" / "a1b2c3d4e5.json").write_text(json.dumps(payload))
+    with patch.object(logging, "warning") as warning:
+        assert _collect(case_dir)["task"].tolist() == ["winogrande"]
+    assert report.read_bytes() == original
+    assert any(report in call.args for call in warning.call_args_list)
