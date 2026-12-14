@@ -1021,7 +1021,7 @@ def collect_results(
     elo_tasks: set[str] = set()
 
     for json_file in json_files:
-        with open(json_file) as f:
+        with open(json_file, encoding="utf-8") as f:
             data = json.load(f)
 
         if not isinstance(data, dict):

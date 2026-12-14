@@ -39,6 +39,7 @@ it before comparing runs made with different versions.
 
 ### Fixed
 
+- `collect` reads the bundled task groups and result JSON as UTF-8 on systems with a different default encoding.
 - lm-eval's code tasks (`mbpp`, `humaneval`) run: the job passes `--confirm_run_unsafe_code` and sets `HF_ALLOW_CODE_EVAL=1`.
 - `xcsqa-eu` names `acc` as its primary metric. It still named `acc_norm`, which #142 stopped computing, so `collect` kept every metric for XCSQA.
 - `collect` no longer reports lm-eval's `sample_len` document count as a metric for tasks outside the task groups or with `--fetch_all_metrics`.
