@@ -59,7 +59,9 @@ def _write_case(tmp_path: Path, name: str, payload: dict, jobs: list[dict]) -> P
     case_dir = tmp_path / name
     (case_dir / "results").mkdir(parents=True)
     pd.DataFrame(jobs).to_csv(case_dir / "jobs.csv", index=False)
-    (case_dir / "results" / "a1b2c3d4e5.json").write_text(json.dumps(payload))
+    (case_dir / "results" / "a1b2c3d4e5.json").write_text(
+        json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+    )
     return case_dir
 
 
@@ -76,6 +78,19 @@ def _missing(case_dir: Path) -> pd.DataFrame:
     if not missing_csv.exists():
         return pd.DataFrame(columns=["model_path", "task_path", "n_shot"])
     return pd.read_csv(missing_csv)
+
+
+def test_collect_preserves_utf8_model_name(tmp_path: Path) -> None:
+    model = "eu/Ελληνικά–模型"
+    payload = {
+        "model_name": model,
+        "results": {"winogrande": _metrics(acc=0.72)},
+        "n-shot": {"winogrande": 5},
+    }
+    jobs = [{"model_path": model, "task_path": "winogrande", "n_shot": 5}]
+    case_dir = _write_case(tmp_path, "utf8", payload, jobs)
+    assert _collect(case_dir)["model_name"].tolist() == [model]
+    assert _missing(case_dir).empty
 
 
 def _mmlu_case(tmp_path: Path) -> Path:
