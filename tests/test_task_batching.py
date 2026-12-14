@@ -30,13 +30,19 @@ from oellm.main import schedule_evals
 MODEL_A = "/scratch/checkpoints/iter_0002000"
 MODEL_B = "/scratch/checkpoints/iter_0004000"
 
+
+def _row(*fields: object) -> str:
+    """A jobs.tsv row: the job reads the tab-separated manifest, not jobs.csv."""
+    return "\t".join(str(f) for f in fields)
+
+
 SAMPLE_ROWS = [
-    f"{MODEL_A},sib200_eus_Latn,0,lm-eval-harness",
-    f"{MODEL_A},include_base_44_basque,0,lm-eval-harness",
-    f"{MODEL_A},xnli_spa_Latn,0,lm-eval-harness",
-    f"{MODEL_A},belebele_eus_Latn_cf,0,lighteval",
-    f"{MODEL_A},mmlu,5,lm-eval-harness",
-    f"{MODEL_B},sib200_eus_Latn,0,lm-eval-harness",
+    _row(MODEL_A, "sib200_eus_Latn", 0, "lm-eval-harness"),
+    _row(MODEL_A, "include_base_44_basque", 0, "lm-eval-harness"),
+    _row(MODEL_A, "xnli_spa_Latn", 0, "lm-eval-harness"),
+    _row(MODEL_A, "belebele_eus_Latn_cf", 0, "lighteval"),
+    _row(MODEL_A, "mmlu", 5, "lm-eval-harness"),
+    _row(MODEL_B, "sib200_eus_Latn", 0, "lm-eval-harness"),
 ]
 
 TEMPLATE_FIELDS = {
@@ -79,11 +85,11 @@ def _awk_program() -> str:
 
 
 def _batches(rows: list[str], tasks_per_job: int = 8) -> list[dict[str, str]]:
-    """Run the template's batching step over CSV rows, as the job would."""
+    """Run the template's batching step over jobs.tsv rows, as the job would."""
     result = subprocess.run(
         [
             "awk",
-            "-F,",
+            "-F\t",
             "-v",
             f"max_tasks={tasks_per_job}",
             "-v",
@@ -135,9 +141,7 @@ def test_no_evaluation_is_lost_or_duplicated() -> None:
     scheduled = [
         (b["model"], task, b["n_shot"]) for b in batches for task in b["tasks"].split(",")
     ]
-    expected = [
-        (row.split(",")[0], row.split(",")[1], row.split(",")[2]) for row in SAMPLE_ROWS
-    ]
+    expected = [tuple(row.split("\t")[:3]) for row in SAMPLE_ROWS]
 
     assert sorted(scheduled) == sorted(expected)
 
@@ -198,10 +202,10 @@ def test_decontaminated_rows_get_calls_of_their_own() -> None:
     """A decontaminated row runs with --samples, which applies to the whole
     lm_eval call, so it cannot share one with rows on whole tasks."""
     rows = [
-        f"{MODEL_A},mmlu,5,lm-eval-harness,",
-        f"{MODEL_A},mmlu,5,lm-eval-harness,agenttrove-0.0",
-        f"{MODEL_A},mmlu_prox_de,5,lm-eval-harness,agenttrove-0.0",
-        f"{MODEL_A},global_mmlu_full_de,5,lm-eval-harness",
+        _row(MODEL_A, "mmlu", 5, "lm-eval-harness", ""),
+        _row(MODEL_A, "mmlu", 5, "lm-eval-harness", "agenttrove-0.0"),
+        _row(MODEL_A, "mmlu_prox_de", 5, "lm-eval-harness", "agenttrove-0.0"),
+        _row(MODEL_A, "global_mmlu_full_de", 5, "lm-eval-harness"),
     ]
     assert [(b["tasks"], b["decontaminated"]) for b in _batches(rows)] == [
         ("mmlu", ""),
@@ -277,3 +281,49 @@ def test_a_full_row_after_a_decontaminated_one_in_the_same_job_runs_as_alone() -
     few-shot examples in a full run."""
     _, full = _lm_eval_setup(["agenttrove-0.0", ""], {})
     assert full == ["--cache_requests true", "", ""]
+
+
+@requires_awk
+def test_model_args_survive_the_manifest() -> None:
+    """A model with args holds a comma (a/b,revision=x); the tab-separated
+    manifest keeps it in one field, so batching gives it back whole (#132)."""
+    rows = [
+        _row("a/b,revision=x", "sib200_eus_Latn", 0, "lm-eval-harness", ""),
+        _row("a/b,revision=x", "xnli_spa_Latn", 0, "lm-eval-harness", ""),
+        _row("a/b,revision=x", "mmlu", 5, "lm-eval-harness", "agenttrove-0.0"),
+        _row("c/d", "sib200_eus_Latn", 0, "lm-eval-harness", ""),
+    ]
+    batches = _batches(rows)
+    assert [
+        (b["model"], b["tasks"], b["n_shot"], b["decontaminated"]) for b in batches
+    ] == [
+        ("a/b,revision=x", "sib200_eus_Latn,xnli_spa_Latn", "0", ""),
+        ("a/b,revision=x", "mmlu", "5", "agenttrove-0.0"),
+        ("c/d", "sib200_eus_Latn", "0", ""),
+    ]
+
+
+@requires_awk
+def test_scheduled_model_args_reach_the_job(tmp_path: Path) -> None:
+    """--models keeps revision=... with its model (#132), jobs.csv and the
+    jobs.tsv manifest both record it, and the job's batching step reads it back."""
+    with (
+        patch("oellm.main._load_cluster_env"),
+        patch("oellm.main._num_jobs_in_queue", return_value=0),
+        patch.dict(os.environ, {"EVAL_OUTPUT_DIR": str(tmp_path)}),
+    ):
+        schedule_evals(
+            models="EleutherAI/pythia-70m,revision=step3000,EleutherAI/pythia-160m",
+            task_groups="sib200-eu[eus_Latn|spa_Latn]",
+            skip_checks=True,
+            venv_path=str(Path(sys.prefix)),
+            dry_run=True,
+        )
+
+    expected = {"EleutherAI/pythia-70m,revision=step3000", "EleutherAI/pythia-160m"}
+    jobs_csv = next(iter(tmp_path.glob("**/jobs.csv")))
+    assert set(pd.read_csv(jobs_csv)["model_path"]) == expected
+    jobs_tsv = jobs_csv.with_suffix(".tsv")
+    assert set(pd.read_csv(jobs_tsv, sep="\t")["model_path"]) == expected
+    batches = _batches(jobs_tsv.read_text().splitlines()[1:])
+    assert {b["model"] for b in batches} == expected
