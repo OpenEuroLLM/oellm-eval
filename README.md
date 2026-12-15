@@ -327,6 +327,8 @@ oellm-eval collect --results_dir /path/to/eval-output-dir --check true --output_
 
 All `jobs.csv` files found under `results_dir` are merged into one; if the same `(model_path, task_path, n_shot)` row appears in multiple files the later-sorted entry wins (override duplicates). The merged jobs list is then compared against all `.json` result files found recursively.
 
+For each task, shot count and decontamination setting, `--check` prefers an exact model path. When a backend reports a shorter name, it must match the end of exactly one scheduled path by complete path components, ignoring comma-separated model arguments. For example, `iter_1` matches `/run/iter_1` but not `/run/iter_10`. An ambiguous name leaves the jobs unconfirmed.
+
 The `--check` flag outputs a `results_missing.csv` that can be used to re-schedule failed jobs:
 
 ```bash

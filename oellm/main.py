@@ -1420,50 +1420,51 @@ def collect_results(
     if check:
         logging.info("=== Evaluation Status Check ===")
 
-        # Find missing jobs
-        missing_jobs = []
-
+        # A result can report a short model name. Resolve it against the
+        # scheduled models for this task, shot count and exclusion list only.
+        scheduled = []
+        models_by_task = {}
         for _, job in jobs_df.iterrows():
             decontaminated_job = job.get("decontaminated")
             if not isinstance(decontaminated_job, str):  # absent, or NaN
                 decontaminated_job = ""
-            job_tuple = (
-                job["model_path"],
-                job["task_path"],
-                job["n_shot"],
-                decontaminated_job,
-            )
+            key = (job["task_path"], job["n_shot"], decontaminated_job)
+            model = str(job["model_path"])
+            scheduled.append((model, key))
+            models_by_task.setdefault(key, set()).add(model)
 
-            # Check if this job corresponds to one of our completed results
-            is_completed = False
+        matched = set()
+        for model, task, shots, exclusion in completed_jobs:
+            key = (task, shots, exclusion)
+            candidates = models_by_task.get(key, set())
+            if model in candidates:
+                matched.add((model, key))
+                continue
 
-            # Try exact matching first
-            if job_tuple in completed_jobs:
-                is_completed = True
-            else:
-                # Try fuzzy matching for model names
-                for completed_job in completed_jobs:
-                    (
-                        completed_model,
-                        completed_task,
-                        completed_n_shot,
-                        completed_decontaminated,
-                    ) = completed_job
+            # Match whole trailing path components, never substrings such as
+            # iter_1 in iter_10. Backends may omit comma-separated model args.
+            suffix = Path(model).parts
+            if not suffix:
+                continue
+            matches = []
+            for candidate in candidates:
+                path = re.split(r",\w+=", candidate, maxsplit=1)[0]
+                if Path(path).parts[-len(suffix) :] == suffix:
+                    matches.append(candidate)
+            if len(matches) == 1:
+                matched.add((matches[0], key))
+            elif len(matches) > 1:
+                logging.warning(
+                    "Ambiguous model %r for %s (%s-shot): %d scheduled paths match",
+                    model,
+                    task,
+                    shots,
+                    len(matches),
+                )
 
-                    if (
-                        job["n_shot"] == completed_n_shot
-                        and job["task_path"] == completed_task
-                        and decontaminated_job == completed_decontaminated
-                        and (
-                            str(job["model_path"]).endswith(completed_model)
-                            or completed_model in str(job["model_path"])
-                        )
-                    ):
-                        is_completed = True
-                        break
-
-            if not is_completed:
-                missing_jobs.append(job)
+        missing_jobs = [
+            jobs_df.iloc[i] for i, job in enumerate(scheduled) if job not in matched
+        ]
 
         completed_count = len(jobs_df) - len(missing_jobs)
 
