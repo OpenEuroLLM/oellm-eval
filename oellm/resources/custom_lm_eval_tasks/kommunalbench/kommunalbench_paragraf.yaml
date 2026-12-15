@@ -1,0 +1,18 @@
+task: kommunalbench_paragraf
+dataset_path: GovoraLabs/KommunalBench
+dataset_name: paragraf
+output_type: multiple_choice
+test_split: test
+fewshot_split: dev
+fewshot_config:
+  sampler: first_n
+doc_to_text: "{{context}}\n\nFrage: {{question}}\nA. {{choices[0]}}\nB. {{choices[1]}}\nC. {{choices[2]}}\nD. {{choices[3]}}\nAntwort:"
+doc_to_choice: ["A", "B", "C", "D"]
+doc_to_target: answer
+fewshot_delimiter: "\n\n---\n\n"
+metric_list:
+  - metric: acc
+    aggregation: mean
+    higher_is_better: true
+metadata:
+  version: 1.0
