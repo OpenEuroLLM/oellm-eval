@@ -1,0 +1,42 @@
+# Lingsoft fluency, pairwise form (for base and instruction-tuned models): every
+# ordered pair of an item's seven candidates as an A/B question, 42 prompts per
+# item, scored by the log-likelihood of " A" against " B". Primary metric
+# item_copeland_acc; see utils_pairwise.py.
+tag:
+  - lfbx
+  - lfbx_pairwise
+dataset_path: openeurollm/multilingual-lingsoft-fluency-benchmark
+test_split: test
+fewshot_split: fewshot
+num_fewshot: 5
+output_type: multiple_choice
+process_docs: !function utils_pairwise.process_docs
+fewshot_config:
+  sampler: first_n
+  process_docs: !function utils_pairwise.process_fewshot_docs
+doc_to_text: "{{ prompt }}"
+doc_to_choice: "{{ choices }}"
+doc_to_target: "{{ target }}"
+target_delimiter: ""
+process_results: !function utils_pairwise.process_results
+metric_list:
+  - metric: gold_acc
+    aggregation: !function utils_pairwise.agg_gold_acc
+    higher_is_better: true
+  - metric: gold_pair_acc
+    aggregation: !function utils_pairwise.agg_gold_pair_acc
+    higher_is_better: true
+  - metric: gold_pair_acc_debiased
+    aggregation: !function utils_pairwise.agg_gold_pair_acc_debiased
+    higher_is_better: true
+  - metric: item_beats_all
+    aggregation: !function utils_pairwise.agg_item_beats_all
+    higher_is_better: true
+  - metric: item_copeland_acc
+    aggregation: !function utils_pairwise.agg_item_copeland_acc
+    higher_is_better: true
+  - metric: first_choice_rate
+    aggregation: !function utils_pairwise.agg_first_choice_rate
+    higher_is_better: false
+metadata:
+  version: 1.0

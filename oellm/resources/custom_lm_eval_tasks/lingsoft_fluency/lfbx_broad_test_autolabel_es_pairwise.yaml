@@ -1,0 +1,3 @@
+dataset_name: broad_auto_es
+include: _pairwise_template_yaml
+task: lfbx_broad_test_autolabel_es_pairwise

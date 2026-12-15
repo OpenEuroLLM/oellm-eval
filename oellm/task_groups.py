@@ -48,6 +48,8 @@ _LANG_ALIAS = {
     "et": "est_Latn",
     "fi": "fin_Latn",
     "hu": "hun_Latn",
+    "ga": "gle_Latn",
+    "mt": "mlt_Latn",
     "lv": "lvs_Latn",
     "sk": "slk_Latn",
     "sl": "slv_Latn",
@@ -208,14 +210,14 @@ def _resolve_task_languages(name: str, subset: str | None) -> list[str]:
         lang = _canonical_language(m.group(1))
         if lang:
             return [lang]
-    # Some explicitly-listed tasks omit `subset` and encode the language as a
-    # trailing code in the task name (e.g. ``arc_challenge_mt_is``).
-    if subset is None:
-        m = re.search(r"_([a-z]{2})$", name)
-        if m:
-            lang = _canonical_language(m.group(1))
-            if lang:
-                return [lang]
+    # A trailing two-letter code in the subset, an HF config name such as
+    # lingsoft's ``shared_manual_fi``, or in the task name when there is no
+    # subset (e.g. ``arc_challenge_mt_is``).
+    m = re.search(r"_([a-z]{2})$", name if subset is None else subset)
+    if m:
+        lang = _canonical_language(m.group(1))
+        if lang:
+            return [lang]
     return []
 
 

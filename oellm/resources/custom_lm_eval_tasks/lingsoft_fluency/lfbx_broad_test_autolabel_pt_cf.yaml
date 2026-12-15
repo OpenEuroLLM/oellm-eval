@@ -1,0 +1,3 @@
+dataset_name: broad_auto_pt
+include: _cf_template_yaml
+task: lfbx_broad_test_autolabel_pt_cf

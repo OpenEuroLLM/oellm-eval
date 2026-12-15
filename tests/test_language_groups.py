@@ -74,6 +74,17 @@ def test_bracket_scopes_custom_lighteval_group():
     assert {j.suite for j in jobs} == {"lighteval"}
 
 
+def test_bracket_scopes_lingsoft_by_config_suffix():
+    """Lingsoft's subsets are HF configs named ``<set>_<lang>``; the trailing
+    code places each task, so a bracket picks the set holding that language."""
+    assert _resolve_task_languages("x", "shared_manual_fi") == ["fin_Latn"]
+    jobs = _expand_task_groups(["lingsoft-fluency-shared-cf[fin_Latn|mlt_Latn]"])
+    assert {j.task for j in jobs} == {
+        "lfbx_shared_test_manuallabel_fi_cf",
+        "lfbx_shared_test_autolabel_mt_cf",
+    }
+
+
 def test_bracket_accepts_comma_or_pipe_separator():
     comma = {j.task for j in _expand_task_groups(["sib200-eu[fra_Latn,deu_Latn]"])}
     pipe = {j.task for j in _expand_task_groups(["sib200-eu[fra_Latn|deu_Latn]"])}

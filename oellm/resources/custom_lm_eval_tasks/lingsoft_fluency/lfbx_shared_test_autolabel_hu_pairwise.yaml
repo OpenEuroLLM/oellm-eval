@@ -1,0 +1,3 @@
+dataset_name: shared_auto_hu
+include: _pairwise_template_yaml
+task: lfbx_shared_test_autolabel_hu_pairwise
