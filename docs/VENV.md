@@ -112,7 +112,7 @@ We use [Ali's fork](https://github.com/Ali-Elganzory/evalchemy) which includes a
    ```bash
    export HF_ALLOW_CODE_EVAL=1  # required by MBPP 
    EVALCHEMY_DIR=$(pwd)/evalchemy oellm-eval schedule \
-       --models HuggingFaceTB/SmolLM2-135M \
+       --models HuggingFaceTB/SmolLM2-135M-Instruct \
        --task_groups reasoning \
        --venv_path evalchemy-venv \
        --skip_checks true
