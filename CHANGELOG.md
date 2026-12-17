@@ -30,6 +30,7 @@ it before comparing runs made with different versions.
 - `bpb-mc-en` task group: gold-answer bits-per-byte on seven English multiple-choice tasks.
 - Template and docs for bits-per-byte on your own text (`custom_lm_eval_tasks/corpus_bpb`).
 - lm-eval runs pass `--write_out` by default, and `--log_samples` saves every sample when requested.
+- `--log_samples` also reaches evalchemy runs, which write `samples_<task>_<timestamp>.jsonl` next to their results (#165).
 - `collect --exclude_samples` also reports scores without blocklisted (e.g. contaminated) test rows, recomputed from the saved samples, in every language and in benchmarks holding copies of them (lm-eval, lighteval and evalchemy's MATH500).
 - Task group `decontaminated-agenttrove-0.0` runs the lm-eval tasks holding rows the decontamination pipeline marked, without those rows (`--samples`); `collect` reports them with `subset` `decontaminated:agenttrove-0.0`.
 - `collect --exclude_samples` covers GSM8K-Platinum, MATH, MathQA, MMLU-Redux, MMLU-Pro, TriviaQA, MBPP+, HumanEval and HumanEval+ (lm-eval), and excludes a row from both of HumanEval/HumanEval+, MBPP/MBPP+, GSM8K/GSM8K-Platinum, MMLU/MMLU-Redux and MATH-500/MATH.
