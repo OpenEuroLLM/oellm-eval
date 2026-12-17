@@ -76,8 +76,8 @@ def test_full_sample_logging_is_opt_in(script):
     assert script.count("--save-details") == script.count(
         "${LOG_SAMPLES:+--save-details}"
     )
-    # lm-eval only: evalchemy crashes on --log_samples (see template.sbatch)
-    assert script.count("${LOG_SAMPLES:+--log_samples}") == 1
+    # lm-eval and evalchemy
+    assert script.count("${LOG_SAMPLES:+--log_samples}") == 2
     assert script.count("${LOG_SAMPLES:+--save-details}") == 2  # venv and container
 
 
@@ -98,3 +98,11 @@ def test_log_samples_enables_harness_sample_dumps(tmp_path):
         )
     script = next(iter(tmp_path.glob("**/submit_evals.sbatch"))).read_text()
     assert 'LOG_SAMPLES="true"' in script
+
+
+def test_evalchemy_gets_log_samples(script):
+    """evalchemy writes samples_<task>_<timestamp>.jsonl under --log_samples (#165)."""
+    start = script.index("        evalchemy)")
+    section = script[start : script.index(";;", start)]
+    assert "-m eval.eval" in section
+    assert "${LOG_SAMPLES:+--log_samples}" in section
