@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import logging
 import math
@@ -18,9 +19,12 @@ from oellm import decontaminated, sample_exclusion
 from oellm.task_groups import (
     _build_task_suite_map,
     _collect_dataset_specs,
+    _collect_extra_models,
     _expand_task_groups,
     _lookup_dataset_specs_for_tasks,
+    _lookup_registry_tasks,
     primary_metric_map,
+    result_tasks_map,
     split_group_tokens,
 )
 from oellm.utils import (
@@ -149,6 +153,35 @@ class EvaluationJob:
     eval_suite: str
     # The list of marked documents left out of the run (oellm/decontaminated.py).
     decontaminated: str = ""
+    apply_chat_template: bool = False
+
+
+# jobs.tsv columns, in the order template.sbatch reads them.
+_MANIFEST_COLUMNS = [
+    "model_path",
+    "task_path",
+    "n_shot",
+    "eval_suite",
+    "decontaminated",
+    "apply_chat_template",
+]
+
+
+def _as_bool(value: object) -> bool:
+    """A chat-template cell from a re-scheduled CSV: a bool, a number (pandas reads
+    a column of 1, 0 and blanks as floats) or a string."""
+    if isinstance(value, str):
+        return value.strip().lower() in ("true", "1", "1.0")
+    return bool(value)
+
+
+def _lm_eval_options(task) -> dict:
+    """Per-task lm-eval invocation options from a registry entry (or defaults)."""
+    if task is None:
+        return {}
+    return {
+        "apply_chat_template": task.apply_chat_template,
+    }
 
 
 def _holds_decontaminated_tasks(include_path: Path) -> bool:
@@ -330,13 +363,15 @@ def schedule_evals(
                 f"CSV file must contain the columns: {', '.join(required_cols)}"
             )
 
-        if "eval_suite" not in df.columns:
-            df["eval_suite"] = "lm_eval"
-        else:
-            df["eval_suite"] = df["eval_suite"].fillna("lm_eval")
-        if "decontaminated" not in df.columns:
-            df["decontaminated"] = ""
-        df["decontaminated"] = df["decontaminated"].fillna("")
+        # Columns added over time may be absent from older CSVs, or blank for the
+        # older rows of a results_missing.csv that `collect` merged across versions.
+        defaults = {
+            "eval_suite": "lm_eval",
+            "decontaminated": "",
+            "apply_chat_template": False,
+        }
+        for column, default in defaults.items():
+            df[column] = df[column].fillna(default) if column in df.columns else default
 
         # Always expand local model paths, even with skip_checks
         df["model_path"].unique()
@@ -348,6 +383,7 @@ def schedule_evals(
                     n_shot=row["n_shot"],
                     eval_suite=row["eval_suite"],
                     decontaminated=row["decontaminated"],
+                    apply_chat_template=_as_bool(row["apply_chat_template"]),
                 )
                 for _, row in df.iterrows()
             ]
@@ -356,6 +392,7 @@ def schedule_evals(
     elif models:
         if task_groups is None:
             task_suite_map = _build_task_suite_map()
+            registry_tasks = _lookup_registry_tasks(tasks)
             eval_jobs.extend(
                 [
                     EvaluationJob(
@@ -363,6 +400,7 @@ def schedule_evals(
                         task_path=task,
                         n_shot=shot,
                         eval_suite=task_suite_map.get(task, "lm_eval"),
+                        **_lm_eval_options(registry_tasks.get(task)),
                     )
                     for model in models
                     for task in tasks
@@ -380,6 +418,7 @@ def schedule_evals(
                         n_shot=result.n_shot,
                         eval_suite=result.suite,
                         decontaminated=result.decontaminated or "",
+                        apply_chat_template=result.apply_chat_template,
                     )
                     for model in models
                     for result in expanded
@@ -393,15 +432,7 @@ def schedule_evals(
             expanded_eval_jobs.append(job)
         else:
             for path in local_model_paths:
-                expanded_eval_jobs.append(
-                    EvaluationJob(
-                        model_path=path,
-                        task_path=job.task_path,
-                        n_shot=job.n_shot,
-                        eval_suite=job.eval_suite,
-                        decontaminated=job.decontaminated,
-                    )
-                )
+                expanded_eval_jobs.append(dataclasses.replace(job, model_path=path))
 
     if not skip_checks:
         hub_models: set[str | Path] = {
@@ -470,6 +501,9 @@ def schedule_evals(
     else:
         # jobs.csv keeps its columns when no task runs decontaminated.
         df = df.drop(columns="decontaminated")
+    if not df["apply_chat_template"].any():
+        # Likewise when no task needs the chat template.
+        df = df.drop(columns="apply_chat_template")
     df.loc[judgearena_rows, "n_shot"] = 0
 
     judgearena_values = judgearena_kwargs or {}
@@ -535,6 +569,17 @@ def schedule_evals(
                 venv_path=venv_path,
                 data_dir=judgearena_data_path,
             )
+
+        # Models a task loads besides the evaluated one (e.g. an embedding model).
+        if task_groups:
+            extra_models = _collect_extra_models(split_group_tokens(task_groups))
+        else:
+            registry_tasks = _lookup_registry_tasks(df["task_path"].unique().tolist())
+            extra_models = list(
+                dict.fromkeys(m for t in registry_tasks.values() for m in t.extra_models)
+            )
+        if extra_models:
+            _process_model_paths(extra_models)
     else:
         logging.info("Skipping dataset pre-download (--skip-checks enabled)")
 
@@ -566,14 +611,22 @@ def schedule_evals(
     tsv_path = evals_dir / "jobs.tsv"
 
     # Shuffle to distribute fast/slow evaluations evenly across array jobs, but
-    # shuffle *groups* of evaluations that share a model, shot count and suite
+    # shuffle *groups* of evaluations that share every per-invocation setting
+    # (model, shot count, suite, decontaminated list and chat template)
     # rather than individual rows. The sbatch template collapses each such run
     # of adjacent rows into a single lm_eval invocation, so keeping them
     # adjacent is what lets the model be loaded once instead of once per task.
-    batch_key = ["model_path", "n_shot", "eval_suite"]
-    if "decontaminated" in df.columns:
-        # A decontaminated run gets its own lm-eval call, with --samples.
-        batch_key.append("decontaminated")
+    batch_key = [
+        column
+        for column in (
+            "model_path",
+            "n_shot",
+            "eval_suite",
+            "decontaminated",
+            "apply_chat_template",
+        )
+        if column in df.columns
+    ]
     group_order = (
         df[batch_key]
         .drop_duplicates()
@@ -595,7 +648,11 @@ def schedule_evals(
     df.to_csv(csv_path, index=False)
     # Slurm's awk reader needs a delimiter that cannot occur in model options
     # (e.g. "repo/model,revision=checkpoint"). Keep jobs.csv for reporting.
-    df.to_csv(tsv_path, index=False, sep="\t")
+    # The job reads the manifest's fields by position, so it always has every
+    # column, in this order, even those jobs.csv leaves out.
+    df.reindex(columns=_MANIFEST_COLUMNS, fill_value="").to_csv(
+        tsv_path, index=False, sep="\t"
+    )
     if "decontaminated" in df.columns:
         for name in df["decontaminated"].unique():
             if name:
@@ -1422,47 +1479,39 @@ def collect_results(
 
         # Find missing jobs
         missing_jobs = []
+        # Jobs whose name differs from what the harness reports (e.g. an lm-eval
+        # tag), mapped to the task names their results appear under.
+        reported_as = result_tasks_map()
+
+        def _is_completed(model_path, task, n_shot, decontaminated_job) -> bool:
+            if (model_path, task, n_shot, decontaminated_job) in completed_jobs:
+                return True
+            # Fuzzy matching for model names
+            return any(
+                n_shot == completed_n_shot
+                and task == completed_task
+                and decontaminated_job == completed_decontaminated
+                and (
+                    str(model_path).endswith(completed_model)
+                    or completed_model in str(model_path)
+                )
+                for (
+                    completed_model,
+                    completed_task,
+                    completed_n_shot,
+                    completed_decontaminated,
+                ) in completed_jobs
+            )
 
         for _, job in jobs_df.iterrows():
             decontaminated_job = job.get("decontaminated")
             if not isinstance(decontaminated_job, str):  # absent, or NaN
                 decontaminated_job = ""
-            job_tuple = (
-                job["model_path"],
-                job["task_path"],
-                job["n_shot"],
-                decontaminated_job,
-            )
-
-            # Check if this job corresponds to one of our completed results
-            is_completed = False
-
-            # Try exact matching first
-            if job_tuple in completed_jobs:
-                is_completed = True
-            else:
-                # Try fuzzy matching for model names
-                for completed_job in completed_jobs:
-                    (
-                        completed_model,
-                        completed_task,
-                        completed_n_shot,
-                        completed_decontaminated,
-                    ) = completed_job
-
-                    if (
-                        job["n_shot"] == completed_n_shot
-                        and job["task_path"] == completed_task
-                        and decontaminated_job == completed_decontaminated
-                        and (
-                            str(job["model_path"]).endswith(completed_model)
-                            or completed_model in str(job["model_path"])
-                        )
-                    ):
-                        is_completed = True
-                        break
-
-            if not is_completed:
+            expected = reported_as.get(job["task_path"], [job["task_path"]])
+            if not all(
+                _is_completed(job["model_path"], task, job["n_shot"], decontaminated_job)
+                for task in expected
+            ):
                 missing_jobs.append(job)
 
         completed_count = len(jobs_df) - len(missing_jobs)

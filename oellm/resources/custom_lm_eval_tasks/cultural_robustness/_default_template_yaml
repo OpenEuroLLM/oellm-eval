@@ -1,0 +1,12 @@
+test_split: train
+output_type: generate_until
+doc_to_text: "{{prompt}}"
+doc_to_target: ""
+generation_kwargs:
+  max_gen_toks: 200
+  do_sample: false
+  temperature: 0.0
+  until:
+    - '<|end_of_text|>'
+    - '<|eot_id|>'
+process_results: !function utils.process_results

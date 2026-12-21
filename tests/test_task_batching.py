@@ -69,7 +69,10 @@ TEMPLATE_FIELDS = {
     "samples_dir": "/tmp",
 }
 
-requires_awk = pytest.mark.skipif(shutil.which("awk") is None, reason="awk not available")
+requires_awk = pytest.mark.skipif(
+    shutil.which("awk") is None or shutil.which("bash") is None,
+    reason="awk or bash not available",
+)
 
 
 def _render(**overrides: object) -> str:
@@ -84,8 +87,21 @@ def _awk_program() -> str:
     return match.group(1)
 
 
+# The job's names for the fields of a batch line, under the keys the tests use.
+_FIELD_KEYS = {
+    "model_path": "model",
+    "task_path": "tasks",
+    "n_shot": "n_shot",
+    "eval_suite": "suite",
+    "decontaminated": "decontaminated",
+    "apply_chat_template": "chat",
+}
+
+
 def _batches(rows: list[str], tasks_per_job: int = 8) -> list[dict[str, str]]:
-    """Run the template's batching step over jobs.tsv rows, as the job would."""
+    """Run the template's batching step over jobs.tsv rows, and read its output
+    with the template's own `while read` line, as the job would: bash's `read`
+    joins adjacent tabs, so an empty field must not shift the ones after it."""
     result = subprocess.run(
         [
             "awk",
@@ -101,19 +117,23 @@ def _batches(rows: list[str], tasks_per_job: int = 8) -> list[dict[str, str]]:
         text=True,
     )
     assert result.returncode == 0, result.stderr
-    batches = []
-    for line in result.stdout.rstrip("\n").split("\n"):
-        model, tasks, n_shot, suite, decontaminated = line.split("\t")
-        batches.append(
-            {
-                "model": model,
-                "tasks": tasks,
-                "n_shot": n_shot,
-                "suite": suite,
-                "decontaminated": decontaminated,
-            }
-        )
-    return batches
+    (loop,) = re.findall(r"^while IFS=\$'\\t' read -r .*$", _render(), re.M)
+    names = loop.split("read -r ", 1)[1].split()
+    show = "printf '%s\\037' " + " ".join(f'"${name}"' for name in names) + "; echo"
+    read = subprocess.run(
+        ["bash", "-c", f"{loop}\ndo\n{show}\ndone"],
+        input=result.stdout,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return [
+        {
+            _FIELD_KEYS[name]: value
+            for name, value in zip(names, line.split("\x1f")[:-1], strict=True)
+        }
+        for line in read.stdout.splitlines()
+    ]
 
 
 @requires_awk
@@ -170,6 +190,23 @@ def test_cap_of_one_keeps_an_invocation_per_task() -> None:
     batches = _batches(SAMPLE_ROWS, tasks_per_job=1)
 
     assert len(batches) == len(SAMPLE_ROWS)
+
+
+@requires_awk
+def test_chat_template_is_a_batch_boundary() -> None:
+    """--apply_chat_template is per-invocation, so chat and plain tasks never share a call."""
+    rows = [
+        _row(MODEL_A, "sib200_eus_Latn", 0, "lm-eval-harness", "", False),
+        _row(MODEL_A, "cultural_robustness", 0, "lm-eval-harness", "", True),
+        _row(MODEL_A, "xnli_spa_Latn", 0, "lm-eval-harness", "", False),
+    ]
+    batches = _batches(rows)
+
+    assert [(b["tasks"], b["chat"]) for b in batches] == [
+        ("sib200_eus_Latn", "0"),
+        ("cultural_robustness", "1"),
+        ("xnli_spa_Latn", "0"),
+    ]
 
 
 def test_scheduled_csv_keeps_a_batch_adjacent(tmp_path: Path) -> None:

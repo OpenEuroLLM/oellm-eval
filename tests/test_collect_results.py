@@ -260,3 +260,49 @@ def test_revision_is_kept_in_the_model_name(tmp_path: Path, model_args) -> None:
     case = _write_case(tmp_path, "revision", payload, jobs)
     assert set(_collect(case)["model_name"]) == {"a/b,revision=x"}
     assert _missing(case).empty
+
+
+def _tag_case(tmp_path: Path, reported: dict[str, dict]) -> Path:
+    """`--tasks cultural_robustness` names an lm-eval tag: the results file holds
+    its member tasks only, with nothing under the tag's name and no tag metadata."""
+    payload = {
+        "model_name": MODEL,
+        "results": reported,
+        "group_subtasks": {},
+        "n-shot": dict.fromkeys(reported, 0),
+    }
+    jobs = [{"model_path": MODEL, "task_path": "cultural_robustness", "n_shot": 0}]
+    return _write_case(tmp_path, "tag", payload, jobs)
+
+
+def test_a_job_naming_an_lm_eval_tag_is_complete_when_all_its_tasks_report(
+    tmp_path: Path,
+) -> None:
+    case_dir = _tag_case(
+        tmp_path,
+        {
+            "cultural_robustness_specific_all": _metrics(cultural_signal_purity=0.81),
+            "cultural_robustness_unspecific_all": _metrics(cultural_diversity=0.42),
+        },
+    )
+
+    df = _collect(case_dir)
+
+    assert set(df["task"]) == {
+        "cultural_robustness_specific_all",
+        "cultural_robustness_unspecific_all",
+    }
+    assert _missing(case_dir).empty
+
+
+def test_a_job_naming_an_lm_eval_tag_is_missing_while_a_task_has_no_result(
+    tmp_path: Path,
+) -> None:
+    case_dir = _tag_case(
+        tmp_path,
+        {"cultural_robustness_unspecific_all": _metrics(cultural_diversity=0.42)},
+    )
+
+    _collect(case_dir)
+
+    assert list(_missing(case_dir)["task_path"]) == ["cultural_robustness"]

@@ -16,13 +16,16 @@ Instead of using pre-built containers, you can run evaluations with your own Pyt
    uv pip install --python /path/to/.venv/bin/python -e .[eval]
    ```
 
-   `[eval]` pulls `lm_eval[hf,vllm,api,tasks]>=0.4.12` and
-   `datasets>=4.0` — local HF + vLLM backends, OpenAI-style API
-   backends, and the full task family aggregate (ifeval, math,
-   multilingual, longbench, …). From a container that already ships
+   `[eval]` pulls `lm_eval[hf,vllm,api,tasks]>=0.4.12`,
+   `datasets>=4.0` and `sentence-transformers` — local HF + vLLM backends,
+   OpenAI-style API backends, the full task family aggregate (ifeval, math,
+   multilingual, longbench, …) and the embedding model loader that
+   `cultural-robustness` scores with. From a container that already ships
    torch/transformers (Leonardo, Lumi), use `.[eval-base]` instead — it
-   drops `[hf]` and `[vllm]` so the container's pre-built torch (and on
-   Lumi the custom ROCm-vllm) isn't replaced by PyPI wheels.
+   drops `[hf]`, `[vllm]` and `sentence-transformers` so the container's
+   pre-built torch (and on Lumi the custom ROCm-vllm) isn't replaced by PyPI
+   wheels. The oellm-eval containers install `sentence-transformers` on top of
+   their own torch.
 
 3. Install lighteval as isolated tool (keeps its heavier dep tree out of
    the lm-eval env):
@@ -110,7 +113,7 @@ We use [Ali's fork](https://github.com/Ali-Elganzory/evalchemy) which includes a
 
 3. Run with `EVALCHEMY_DIR` pointing to the cloned repo:
    ```bash
-   export HF_ALLOW_CODE_EVAL=1  # required by MBPP 
+   export HF_ALLOW_CODE_EVAL=1  # required by MBPP
    EVALCHEMY_DIR=$(pwd)/evalchemy oellm-eval schedule \
        --models HuggingFaceTB/SmolLM2-135M \
        --task_groups reasoning \

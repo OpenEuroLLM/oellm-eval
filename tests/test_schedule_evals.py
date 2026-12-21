@@ -6,6 +6,7 @@ from importlib.resources import files
 from pathlib import Path
 from unittest.mock import patch
 
+import pandas as pd
 import pytest
 import yaml
 
@@ -215,6 +216,114 @@ def test_schedule_evals_passes_bundled_lighteval_custom_tasks(tmp_path):
     assert f'LIGHTEVAL_CUSTOM_TASKS="{Path(str(bundled)).resolve()}"' in sbatch_content
     assert '--custom-tasks "$LIGHTEVAL_CUSTOM_TASKS"' in sbatch_content
     assert ",$LIGHTEVAL_CUSTOM_TASKS:$LIGHTEVAL_CUSTOM_TASKS" in sbatch_content
+
+
+def _schedule_with_checks(tmp_path, **kwargs):
+    """Run schedule_evals with checks on and downloads mocked; returns (jobs, fetched models)."""
+    with (
+        patch("oellm.main._load_cluster_env"),
+        patch("oellm.main._num_jobs_in_queue", return_value=0),
+        patch("oellm.main._ensure_runtime_environment"),
+        patch("oellm.main._pre_download_datasets_from_specs"),
+        patch("oellm.main._process_model_paths") as fetch_models,
+        patch.dict(
+            os.environ, {"EVAL_OUTPUT_DIR": str(tmp_path), "HF_HOME": str(tmp_path)}
+        ),
+    ):
+        schedule_evals(
+            models="EleutherAI/pythia-70m",
+            venv_path=str(Path(sys.prefix)),
+            dry_run=True,
+            **kwargs,
+        )
+    jobs = pd.read_csv(next(tmp_path.glob("**/jobs.csv")))
+    fetched = [model for call in fetch_models.call_args_list for model in call.args[0]]
+    return jobs, fetched
+
+
+def test_group_chat_template_reaches_jobs_csv_and_extra_models_are_fetched(tmp_path):
+    jobs, fetched = _schedule_with_checks(
+        tmp_path, task_groups="cultural-robustness,sib200-eu[eng_Latn]"
+    )
+
+    chat = dict(zip(jobs["task_path"], jobs["apply_chat_template"], strict=True))
+    assert chat == {"cultural_robustness": True, "sib200_eng_Latn": False}
+    assert "Qwen/Qwen3-Embedding-8B" in fetched
+
+
+def test_individual_registry_task_keeps_its_chat_template_and_extra_models(tmp_path):
+    jobs, fetched = _schedule_with_checks(tmp_path, tasks="cultural_robustness", n_shot=0)
+
+    assert list(jobs["apply_chat_template"]) == [True]
+    assert "Qwen/Qwen3-Embedding-8B" in fetched
+
+
+def test_jobs_csv_round_trips_through_eval_csv_path(tmp_path):
+    """`results_missing.csv` is re-scheduled with --eval_csv_path, so its rows must
+    come back unchanged, chat template included. `collect` merges every jobs.csv it
+    finds, so rows from before the newer columns existed arrive with blank cells."""
+    new, _ = _schedule_with_checks(tmp_path / "a", task_groups="cultural-robustness")
+    legacy = pd.DataFrame(
+        [
+            {
+                "model_path": new["model_path"][0],
+                "task_path": "sib200_eng_Latn",
+                "n_shot": 0,
+                "eval_suite": "lm-eval-harness",
+            }
+        ]
+    )
+    csv = tmp_path / "missing.csv"
+    pd.concat([legacy, new], ignore_index=True).to_csv(csv, index=False)
+
+    with (
+        patch("oellm.main._load_cluster_env"),
+        patch("oellm.main._num_jobs_in_queue", return_value=0),
+        patch.dict(os.environ, {"EVAL_OUTPUT_DIR": str(tmp_path / "b")}),
+    ):
+        schedule_evals(
+            eval_csv_path=str(csv),
+            skip_checks=True,
+            venv_path=str(Path(sys.prefix)),
+            dry_run=True,
+        )
+    rows = pd.read_csv(next((tmp_path / "b").glob("**/jobs.csv"))).set_index("task_path")
+
+    assert not rows.loc["sib200_eng_Latn", "apply_chat_template"]
+    assert rows.loc["cultural_robustness", "apply_chat_template"]
+
+
+def test_numeric_chat_flags_survive_rescheduling(tmp_path):
+    """A CSV may mark the chat template as 1/0; with a blank cell as well, pandas
+    reads that column as floats."""
+    csv = tmp_path / "missing.csv"
+    pd.DataFrame(
+        {
+            "model_path": ["EleutherAI/pythia-70m"] * 3,
+            "task_path": ["cultural_robustness", "sib200_eng_Latn", "xnli_eng"],
+            "n_shot": [0, 0, 0],
+            "apply_chat_template": [1, None, 0],
+        }
+    ).to_csv(csv, index=False)
+
+    with (
+        patch("oellm.main._load_cluster_env"),
+        patch("oellm.main._num_jobs_in_queue", return_value=0),
+        patch.dict(os.environ, {"EVAL_OUTPUT_DIR": str(tmp_path / "out")}),
+    ):
+        schedule_evals(
+            eval_csv_path=str(csv),
+            skip_checks=True,
+            venv_path=str(Path(sys.prefix)),
+            dry_run=True,
+        )
+    rows = pd.read_csv(next(tmp_path.glob("out/**/jobs.csv"))).set_index("task_path")
+
+    assert rows["apply_chat_template"].to_dict() == {
+        "cultural_robustness": True,
+        "sib200_eng_Latn": False,
+        "xnli_eng": False,
+    }
 
 
 def test_schedule_evals_slurm_template_var_invalid_json(tmp_path):

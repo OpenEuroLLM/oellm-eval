@@ -62,6 +62,7 @@ Available task groups:
 - `include` - INCLUDE benchmarks
 - `gpqa-diamond` - GPQA Diamond, generative (0-shot, pass@1, up to 32768 new tokens) for instruct/reasoning checkpoints, in English and Finnish (professionally post-edited `LumiOpen/GPQA-FI`). English reads the gated `Idavidrein/gpqa`, so the HF token must have access. Defined as custom lighteval tasks, see [docs/TASKS.md](docs/TASKS.md#custom-lighteval-tasks). Schedule it separately with a small `BATCH_SIZE`, see [Lighteval Batch Size](#lighteval-batch-size)
 - `toxigen` - ToxiGen hate speech detection benchmark (English, 0-shot, accuracy); see [benchmark details](docs/TASKS.md#toxigen)
+- `cultural-robustness` - Cultural capabilities of instruct models: the same 101 everyday questions asked in up to 23 languages, with no location and with each of the 27 EU member states, scored by cross-language embedding distances as Cultural Signal Purity (CSP), cultural diversity and cultural robustness (higher is better). Languages come from the `language` list of the model card (the checkpoint's `README.md`, or the cached Hub card); when the card lists fewer than two of the task's languages, set `EVAL_LANGUAGES="english,finnish,..."`, otherwise the job fails. Runs with the model's chat template, loads `Qwen/Qwen3-Embedding-8B` (~16 GB GPU memory) after generation, and needs `sentence-transformers`
 
 Super groups combine multiple task groups:
 - `oellm-multilingual` - All multilingual benchmarks combined
@@ -225,6 +226,18 @@ oellm-eval schedule \
 
 `oellm-eval collect` reads `run-metadata.v1.json` and adds its numeric metrics to
 the result CSV. It leaves JudgeArena's reports and annotations unchanged.
+
+## lm-eval Batch Size
+
+lm-eval runs use `--batch_size auto` unless `LM_EVAL_BATCH_SIZE` is set. For
+generation tasks lm-eval sizes the batch for the model's full context length,
+so models with very long contexts (e.g. 262k tokens for Qwen3-2507) end up at
+batch size 1. Set an explicit size for generation-heavy groups such as
+`cultural-robustness` (~4,200 short generations per language):
+
+```bash
+LM_EVAL_BATCH_SIZE=64 oellm-eval schedule --models "model-name" --task_groups "cultural-robustness"
+```
 
 ## Lighteval Batch Size
 

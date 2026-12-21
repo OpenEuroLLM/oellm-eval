@@ -27,6 +27,7 @@ From: rocm/pytorch:rocm7.2.1_ubuntu24.04_py3.12_pytorch_release_2.9.1
         "datasets>=4.0" \
         wandb \
         sentencepiece \
+        sentence-transformers \
         tiktoken \
         accelerate \
         nltk \

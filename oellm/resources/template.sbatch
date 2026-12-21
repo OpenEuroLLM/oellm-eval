@@ -98,26 +98,32 @@ FAILED_EVALS=0
 
 # Use `tail` and `head` to slice the tab-separated execution manifest.
 # The +1 on START_INDEX accounts for the header row.
-# Collapse adjacent rows that share a model, shot count and lm_eval suite into
-# a single row whose task field is a comma-separated list. lm_eval loads the
-# model once per invocation, so evaluating N tasks in one call replaces N model
-# loads with one. TASKS_PER_JOB caps how many tasks share a call: lm_eval aborts
-# the whole invocation if one task raises, so the cap bounds what a single
-# failure takes down. Suites other than lm_eval pass through one row at a time.
-# The output is tab-separated because a joined task list contains commas. The
-# optional fifth column names a decontaminated list; such rows get their own calls.
+# Collapse adjacent rows that share a model, shot count, lm_eval suite,
+# decontaminated list and chat-template setting into a single row whose task
+# field is a comma-separated list. lm_eval loads the model once per invocation,
+# so evaluating N tasks in one call replaces N model loads with one.
+# TASKS_PER_JOB caps how many tasks share a call: lm_eval aborts the whole
+# invocation if one task raises, so the cap bounds what a single failure takes
+# down. Suites other than lm_eval pass through one row at a time. The output is
+# tab-separated because a joined task list contains commas. The manifest's fifth
+# column names a decontaminated list and its sixth says whether to apply the chat
+# template; rows that differ in either get their own calls. The output puts the
+# chat flag (always 0 or 1) before the list, which is often empty: `read` joins
+# adjacent tabs, so an empty field anywhere but last would shift the ones after it.
 BATCH_ROWS_AWK='
-    function flush() {{ if (tasks != "") print model, tasks, shots, suite, decon }}
+    function flush() {{ if (tasks != "") print model, tasks, shots, suite, chat, decon }}
     {{
         gsub(/\r/, "")
         if ($1 == "") next
         row_suite = ($4 == "" ? "lm_eval" : $4)
+        row_chat = (tolower($6) == "true" || $6 == "1") ? 1 : 0
         lowered = tolower(row_suite)
         batchable = (lowered == "lm_eval" || lowered == "lm-eval" || lowered == "lm-eval-harness")
-        row_key = batchable ? ($1 SUBSEP $3 SUBSEP lowered SUBSEP $5) : ("unbatched" SUBSEP NR)
+        row_key = batchable ? ($1 SUBSEP $3 SUBSEP lowered SUBSEP $5 SUBSEP row_chat) : ("unbatched" SUBSEP NR)
         if (row_key != key || count >= max_tasks) {{
             flush()
-            key = row_key; model = $1; shots = $3; suite = row_suite; decon = $5; tasks = $2; count = 1
+            key = row_key; model = $1; shots = $3; suite = row_suite; decon = $5; chat = row_chat
+            tasks = $2; count = 1
         }} else {{
             tasks = tasks "," $2; count++
         }}
@@ -127,7 +133,7 @@ BATCH_ROWS_AWK='
 
 # Redirected rather than piped into the loop: a pipeline runs the loop body in a
 # subshell, and FAILED_EVALS would be discarded when it exits.
-while IFS=$'\t' read -r model_path task_path n_shot eval_suite decontaminated
+while IFS=$'\t' read -r model_path task_path n_shot eval_suite apply_chat_template decontaminated
 do
     # Remove trailing carriage returns if script is edited on Windows
     model_path=$(echo "$model_path" | tr -d '\r')
@@ -135,6 +141,10 @@ do
     n_shot=$(echo "$n_shot" | tr -d '\r')
     eval_suite=$(echo "${{eval_suite:-lm_eval}}" | tr -d '\r')
     decontaminated=$(echo "$decontaminated" | tr -d '\r')
+    CHAT_TEMPLATE_ARG=""
+    if [ "$apply_chat_template" = "1" ]; then
+        CHAT_TEMPLATE_ARG="--apply_chat_template"
+    fi
 
     # Skip empty lines
     if [ -z "$model_path" ]; then
@@ -150,6 +160,7 @@ do
     if [ -n "$decontaminated" ]; then
         echo "  Leaving out the documents marked in: $decontaminated"
     fi
+    echo "  Chat template: ${{CHAT_TEMPLATE_ARG:-no}}"
     echo "----------------------------------------------------"
 
     # Build bind paths: always mount the shared eval directory, and additionally
@@ -167,6 +178,14 @@ do
             BIND_PATHS="$BIND_PATHS,$MODEL_DIR:$MODEL_DIR"
         fi
     fi
+
+    # Tasks that read the evaluated model's card (cultural_robustness) find the
+    # model through MODEL_ID, and fall back to EVAL_LANGUAGES. The *ENV_ copies
+    # reach the container even with --contain/--cleanenv; `--env` would split
+    # EVAL_LANGUAGES on its commas.
+    export MODEL_ID="$model_path"
+    export SINGULARITYENV_MODEL_ID="$model_path" APPTAINERENV_MODEL_ID="$model_path"
+    export SINGULARITYENV_EVAL_LANGUAGES="${{EVAL_LANGUAGES:-}}" APPTAINERENV_EVAL_LANGUAGES="${{EVAL_LANGUAGES:-}}"
 
     # When using --contain, provide a writable home for prediction caches
     SINGULARITY_HOME_ARG=""
@@ -243,9 +262,10 @@ do
                 --trust_remote_code \
                 --confirm_run_unsafe_code \
                 ${{LM_EVAL_INCLUDE_PATH:+--include_path $$LM_EVAL_INCLUDE_PATH}} \
-                --batch_size auto \
+                --batch_size "${{LM_EVAL_BATCH_SIZE:-auto}}" \
                 --write_out \
                 $$CACHE_ARGS \
+                $$CHAT_TEMPLATE_ARG \
                 ${{LIMIT:+--limit $LIMIT}} \
                 ${{decontaminated:+--samples "{samples_dir}/samples-$decontaminated.json"}} \
                 ${{LOG_SAMPLES:+--log_samples}}

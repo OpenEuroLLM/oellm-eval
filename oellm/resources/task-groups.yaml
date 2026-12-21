@@ -1087,6 +1087,23 @@ task_groups:
         n_shots: [0]
         dataset: evalplus/humanevalplus
 
+  # Cultural robustness (custom_lm_eval_tasks/cultural_robustness): 101 everyday
+  # questions in up to 23 languages, asked without and with an EU member-state location,
+  # scored by cross-language embedding distances (CSP, CD, CR; higher is better).
+  # For instruct models. Languages come from the model card, else EVAL_LANGUAGES;
+  # with neither the job fails. `cultural_robustness` is an lm-eval tag covering
+  # both tasks: CSP needs both in one lm_eval process, so they are one job.
+  cultural-robustness:
+    description: "Cultural robustness: Cultural Signal Purity, diversity and robustness across the model's languages, EU member-state locations (0-shot, greedy, chat template)."
+    suite: lm-eval-harness
+    n_shots: [0]
+    dataset: LumiOpen/cultural-robustness
+    apply_chat_template: true
+    extra_models: [Qwen/Qwen3-Embedding-8B]
+    tasks:
+      - task: cultural_robustness
+        result_tasks: [cultural_robustness_specific_all, cultural_robustness_unspecific_all]
+
 super_groups:
   judgearena:
     description: "JudgeArena base tasks."

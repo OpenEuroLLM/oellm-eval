@@ -34,6 +34,9 @@ it before comparing runs made with different versions.
 - Task group `decontaminated-agenttrove-0.0` runs the lm-eval tasks holding rows the decontamination pipeline marked, without those rows (`--samples`); `collect` reports them with `subset` `decontaminated:agenttrove-0.0`.
 - `collect --exclude_samples` covers GSM8K-Platinum, MATH, MathQA, MMLU-Redux, MMLU-Pro, TriviaQA, MBPP+, HumanEval and HumanEval+ (lm-eval), and excludes a row from both of HumanEval/HumanEval+, MBPP/MBPP+, GSM8K/GSM8K-Platinum, MMLU/MMLU-Redux and MATH-500/MATH.
 - `collect --exclude_samples` covers JudgeArena's AlpacaEval, arena-hard and m-ArenaHard: their win rates are recomputed from the judge's preference in each battle, without the blocklisted questions in every language. AlpacaEval's length-controlled win rate, arena-hard's bootstrapped intervals and the ELO tasks are not recomputed.
+- `cultural-robustness` task group: Cultural Signal Purity, cultural diversity and cultural robustness of instruct models, in the languages on the model card (or `EVAL_LANGUAGES`), with EU member-state locations. Needs `sentence-transformers`, now in the containers and the `eval` extra.
+- Task registry fields `apply_chat_template`, `extra_models` and `result_tasks`.
+- `LM_EVAL_BATCH_SIZE` sets lm-eval's `--batch_size` (default `auto`).
 
 ### Changed
 
